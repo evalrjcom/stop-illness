@@ -93,6 +93,7 @@ function toggleCondition(id) {
   else selectedConditions.push(id);
   save();
   renderConditions();
+  if (currentView === "tracker") renderTracker();
 }
 
 function renderRecommendations() {
@@ -123,140 +124,48 @@ function renderRecommendations() {
   out.innerHTML = html;
 }
 
-function renderBlood() {
-  const form = $("blood-form");
-  if (!form) return;
-  const markerSelect = $("blood-marker");
-  if (markerSelect && markerSelect.options.length <= 1) {
-    Object.keys(BLOOD_MARKERS).forEach(m => {
-      const opt = document.createElement("option");
-      opt.value = m;
-      opt.textContent = m;
-      markerSelect.appendChild(opt);
-    });
-  }
-
-  const list = $("blood-list");
-  list.innerHTML = "";
-  if (bloodTests.length === 0) {
-    list.innerHTML = "<p class='muted'>No blood test results logged yet.</p>";
-  } else {
-    const sorted = [...bloodTests].sort((a, b) => new Date(b.date) - new Date(a.date));
-    sorted.forEach((t) => {
-      const meta = BLOOD_MARKERS[t.marker] || {};
-      const prev = sorted.find((p, idx) => idx > sorted.indexOf(t) && p.marker === t.marker);
-      let change = "";
-      if (prev) {
-        const diff = (parseFloat(t.value) - parseFloat(prev.value)).toFixed(1);
-        change = ` (Δ ${diff > 0 ? "+" : ""}${diff} from ${prev.date})`;
-      }
-      const div = document.createElement("div");
-      div.className = "card";
-      div.innerHTML = `
-        <strong>${t.marker}</strong>: ${t.value} ${meta.unit || ""} on ${t.date}${change}<br>
-        <span class="muted">${meta.note || ""} ${meta.optimal ? "Optimal: " + meta.optimal : ""} ${meta.high ? "High: " + meta.high : ""}</span>
-        <button class="btn secondary" style="margin-top:8px;font-size:0.8rem" onclick="deleteBlood(${bloodTests.indexOf(t)})">Remove</button>
-      `;
-      list.appendChild(div);
-    });
-  }
-
-  const suggested = $("suggested-tests");
-  if (suggested) {
-    const set = new Set();
-    selectedConditions.forEach(id => {
-      const c = CONDITIONS.find(x => x.id === id);
-      if (c) c.bloodMarkers.forEach(m => set.add(m));
-    });
-    suggested.innerHTML = set.size
-      ? `<p>Labs often discussed for your conditions: <strong>${[...set].join(", ")}</strong>. Confirm with your clinician.</p>`
-      : "<p class='muted'>Select conditions to see commonly related labs.</p>";
-  }
-
-  const sched = $("test-schedule");
-  if (sched && typeof TEST_SCHEDULE !== "undefined") {
-    let html = "<h3>Suggested testing schedule</h3><p class='muted'>Educational only — follow your clinician’s plan.</p><ul class='summary-bullets'>";
-    const seen = new Set();
-    selectedConditions.forEach(id => {
-      const items = TEST_SCHEDULE[id] || [];
-      items.forEach(item => {
-        const key = item.test + item.frequency;
-        if (seen.has(key)) return;
-        seen.add(key);
-        html += `<li><strong>${item.test}</strong>: ${item.frequency}. ${item.note || ""}</li>`;
-      });
-    });
-    if (seen.size === 0) {
-      (TEST_SCHEDULE.default || []).forEach(item => {
-        html += `<li><strong>${item.test}</strong>: ${item.frequency}. ${item.note || ""}</li>`;
-      });
-    }
-    html += "</ul>";
-    sched.innerHTML = html;
-  }
-}
-
-function addBloodTest(e) {
-  e.preventDefault();
-  const marker = $("blood-marker").value;
-  const value = $("blood-value").value.trim();
-  const date = $("blood-date").value || new Date().toISOString().slice(0, 10);
-  if (!marker || !value || isNaN(parseFloat(value))) {
-    alert("Please select a marker and enter a numeric value.");
-    return;
-  }
-  bloodTests.push({ marker, value: parseFloat(value), date });
-  save();
-  $("blood-form").reset();
-  renderBlood();
-}
-
-function deleteBlood(index) {
-  bloodTests.splice(index, 1);
-  save();
-  renderBlood();
-}
-
-function renderHome() {
-  const el = $("home-today");
-  if (!el) return;
-  const today = new Date().toISOString().slice(0, 10);
-  const todayLogs = foodLogs.filter(l => l.date === today);
-  const cal = todayLogs.reduce((s, l) => s + l.calories, 0);
-  const fib = todayLogs.reduce((s, l) => s + l.fiber, 0);
-  const pro = todayLogs.reduce((s, l) => s + l.protein, 0);
-  el.innerHTML = `
-    <div class="stat-row">
-      <div class="stat"><strong>${cal}</strong><span>kcal</span></div>
-      <div class="stat"><strong>${fib.toFixed(0)}g</strong><span>fiber</span></div>
-      <div class="stat"><strong>${pro.toFixed(0)}g</strong><span>protein</span></div>
-    </div>
-  `;
+function getRecommendedItems() {
+  const items = new Set();
+  selectedConditions.forEach(id => {
+    const c = CONDITIONS.find(x => x.id === id);
+    if (c && c.shopping) c.shopping.forEach(s => items.add(s));
+  });
+  return [...items];
 }
 
 function renderTracker() {
+  const recItems = getRecommendedItems();
+
+  // Dynamically rebuild food dropdown based on conditions
   const select = $("food-select");
-  if (select && select.options.length <= 1) {
+  if (select) {
+    const prev = select.value;
+    select.innerHTML = '<option value="">Select food…</option>';
+    const prioritized = [];
+    const others = [];
     FOODS.forEach((f, i) => {
+      const name = f.name.toLowerCase();
+      const matches = recItems.some(r => name.includes(r.toLowerCase()) || r.toLowerCase().includes(name.split(" ")[0]));
+      (matches ? prioritized : others).push({ f, i });
+    });
+    const list = selectedConditions.length > 0 ? prioritized.concat(others) : FOODS.map((f, i) => ({ f, i }));
+    list.forEach(({ f, i }) => {
       const opt = document.createElement("option");
       opt.value = i;
       opt.textContent = f.name;
       select.appendChild(opt);
     });
+    if (prev) select.value = prev;
   }
 
+  // Recommended foods buttons
   const rec = $("recommended-foods");
   if (rec) {
-    const items = new Set();
-    selectedConditions.forEach(id => {
-      const c = CONDITIONS.find(x => x.id === id);
-      if (c && c.shopping) c.shopping.forEach(s => items.add(s));
-    });
-    if (items.size === 0) {
+    if (recItems.length === 0) {
       rec.innerHTML = "<p class='muted'>Select conditions to see tailored food ideas.</p>";
     } else {
       let html = "";
-      [...items].slice(0, 12).forEach(item => {
+      recItems.forEach(item => {
         html += `<button class="btn secondary" style="margin:4px" onclick="quickLog('${item.replace(/'/g, "\\'")}')">${item}</button>`;
       });
       rec.innerHTML = html;
@@ -420,6 +329,117 @@ function updateCharts() {
     data: { labels: dates, datasets: [{ label: "Calories", data: calData, borderColor: "#2ea043", tension: 0.3, fill: false, pointRadius: 2 }] },
     options: common
   });
+}
+
+function renderBlood() {
+  const form = $("blood-form");
+  if (!form) return;
+  const markerSelect = $("blood-marker");
+  if (markerSelect && markerSelect.options.length <= 1) {
+    Object.keys(BLOOD_MARKERS).forEach(m => {
+      const opt = document.createElement("option");
+      opt.value = m;
+      opt.textContent = m;
+      markerSelect.appendChild(opt);
+    });
+  }
+
+  const list = $("blood-list");
+  list.innerHTML = "";
+  if (bloodTests.length === 0) {
+    list.innerHTML = "<p class='muted'>No blood test results logged yet.</p>";
+  } else {
+    const sorted = [...bloodTests].sort((a, b) => new Date(b.date) - new Date(a.date));
+    sorted.forEach((t) => {
+      const meta = BLOOD_MARKERS[t.marker] || {};
+      const prev = sorted.find((p, idx) => idx > sorted.indexOf(t) && p.marker === t.marker);
+      let change = "";
+      if (prev) {
+        const diff = (parseFloat(t.value) - parseFloat(prev.value)).toFixed(1);
+        change = ` (Δ ${diff > 0 ? "+" : ""}${diff} from ${prev.date})`;
+      }
+      const div = document.createElement("div");
+      div.className = "card";
+      div.innerHTML = `
+        <strong>${t.marker}</strong>: ${t.value} ${meta.unit || ""} on ${t.date}${change}<br>
+        <span class="muted">${meta.note || ""} ${meta.optimal ? "Optimal: " + meta.optimal : ""} ${meta.high ? "High: " + meta.high : ""}</span>
+        <button class="btn secondary" style="margin-top:8px;font-size:0.8rem" onclick="deleteBlood(${bloodTests.indexOf(t)})">Remove</button>
+      `;
+      list.appendChild(div);
+    });
+  }
+
+  const suggested = $("suggested-tests");
+  if (suggested) {
+    const set = new Set();
+    selectedConditions.forEach(id => {
+      const c = CONDITIONS.find(x => x.id === id);
+      if (c) c.bloodMarkers.forEach(m => set.add(m));
+    });
+    suggested.innerHTML = set.size
+      ? `<p>Labs often discussed for your conditions: <strong>${[...set].join(", ")}</strong>. Confirm with your clinician.</p>`
+      : "<p class='muted'>Select conditions to see commonly related labs.</p>";
+  }
+
+  const sched = $("test-schedule");
+  if (sched && typeof TEST_SCHEDULE !== "undefined") {
+    let html = "<h3>Suggested testing schedule</h3><p class='muted'>Educational only — follow your clinician’s plan.</p><ul class='summary-bullets'>";
+    const seen = new Set();
+    selectedConditions.forEach(id => {
+      const items = TEST_SCHEDULE[id] || [];
+      items.forEach(item => {
+        const key = item.test + item.frequency;
+        if (seen.has(key)) return;
+        seen.add(key);
+        html += `<li><strong>${item.test}</strong>: ${item.frequency}. ${item.note || ""}</li>`;
+      });
+    });
+    if (seen.size === 0) {
+      (TEST_SCHEDULE.default || []).forEach(item => {
+        html += `<li><strong>${item.test}</strong>: ${item.frequency}. ${item.note || ""}</li>`;
+      });
+    }
+    html += "</ul>";
+    sched.innerHTML = html;
+  }
+}
+
+function addBloodTest(e) {
+  e.preventDefault();
+  const marker = $("blood-marker").value;
+  const value = $("blood-value").value.trim();
+  const date = $("blood-date").value || new Date().toISOString().slice(0, 10);
+  if (!marker || !value || isNaN(parseFloat(value))) {
+    alert("Please select a marker and enter a numeric value.");
+    return;
+  }
+  bloodTests.push({ marker, value: parseFloat(value), date });
+  save();
+  $("blood-form").reset();
+  renderBlood();
+}
+
+function deleteBlood(index) {
+  bloodTests.splice(index, 1);
+  save();
+  renderBlood();
+}
+
+function renderHome() {
+  const el = $("home-today");
+  if (!el) return;
+  const today = new Date().toISOString().slice(0, 10);
+  const todayLogs = foodLogs.filter(l => l.date === today);
+  const cal = todayLogs.reduce((s, l) => s + l.calories, 0);
+  const fib = todayLogs.reduce((s, l) => s + l.fiber, 0);
+  const pro = todayLogs.reduce((s, l) => s + l.protein, 0);
+  el.innerHTML = `
+    <div class="stat-row">
+      <div class="stat"><strong>${cal}</strong><span>kcal</span></div>
+      <div class="stat"><strong>${fib.toFixed(0)}g</strong><span>fiber</span></div>
+      <div class="stat"><strong>${pro.toFixed(0)}g</strong><span>protein</span></div>
+    </div>
+  `;
 }
 
 function renderShopping() {
