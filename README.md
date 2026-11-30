@@ -1,4 +1,4 @@
-# Food as Medicine Companion
+# Food as Medicine Companion v1.1.0
 
 Static educational web app for exploring evidence-informed food strategies related to common conditions, tracking blood markers, logging nutrition, viewing plate ratios/recipes, and generating shopping links.
 
@@ -6,12 +6,13 @@ Static educational web app for exploring evidence-informed food strategies relat
 
 ## Features
 
-- Condition selector (20+ conditions including flu/cold supportive care) with cautious recommendations drawn from major guidelines and dietary patterns
-- Blood test logger with change tracking and suggested related labs
-- Nutrition tracker with daily totals and Chart.js graphs (calories, fiber)
+- Condition selector (15 conditions including flu/cold supportive care) with cautious recommendations drawn from major guidelines and dietary patterns
+- Blood test logger (25 markers with units/typical ranges) with change-vs-prior tracking, related labs, and typical testing intervals
+- Nutrition tracker (34 foods, servings, back-dating, custom meals, frequent foods, delete) with daily goals and 14-day Chart.js graphs (calories, fiber)
 - Smart plate ratios and simple recipes
 - Shopping search links (Amazon, Google Shopping, Walmart)
-- All data stored locally in the browser (localStorage)
+- All data stored locally in the browser (localStorage), with JSON backup export/import and delete-all
+- Strict Content-Security-Policy; Chart.js pinned with Subresource Integrity; works without charts if the CDN is unreachable
 
 ## Deploy to GitHub Pages
 
@@ -26,7 +27,9 @@ Static educational web app for exploring evidence-informed food strategies relat
 3. The site will be available at:  
    `https://evalrjcom.github.io/stop-illness/`
 
-No build step is required. It is a pure static site (HTML + CSS + JS). Chart.js is loaded from CDN.
+No build step is required. It is a pure static site (HTML + CSS + JS). Chart.js 4.4.1 is loaded from jsDelivr with an SRI hash.
+
+Asset files carry the version in their name (`js/app.v1.1.0.js`, `js/data.v1.1.0.js`, `css/style.v1.1.0.css`) so GitHub Pages visitors never get a stale cached mix. On every release, rename all three, update the references in `index.html`, and bump `APP_VERSION` / `DATA_VERSION` and this README heading together.
 
 ## Local testing
 
@@ -40,9 +43,29 @@ python -m http.server 8000
 npx serve .
 ```
 
+## Data integrity check
+
+```bash
+node tools/check_data.v1.1.0.js   # exits 1 if any condition/marker/meal reference is broken
+```
+
 ## Data sources (educational synthesis)
 
 Guidance is synthesized from publicly available materials including ADA Standards, AHA dietary guidance, NIDDK resources, NCCIH herb/tea summaries, PREDIMED/DASH frameworks, and cautious interpretations of common “superfood” discussions. Individual clinical care takes precedence.
+
+## Changelog
+
+### v1.1.0 (2026-11-30)
+- **Critical:** `escapeHtml` had a syntax error, so no JavaScript ran on the site. It also escaped nothing (XSS risk). Rewritten.
+- Food and lab dropdowns were never filled, so neither form could be submitted. Both are now filled.
+- The Servings and Date inputs were ignored. Dates were saved in UTC, so evening entries landed on the next day. Both fixed.
+- Quick-log made up 100 kcal for every item. It now uses real food data, or stores "unknown".
+- 12 condition IDs used by meals and superfoods did not exist. They are now defined, and a checker script guards against this.
+- Built the features the README promised: lab change tracking, charts, shopping links, daily summary, frequent foods, custom meals, and saving the profile.
+- Corrupt localStorage is now cleaned on load. Save errors are shown, not hidden. Other open tabs stay in sync.
+- Added a strict CSP and SRI. Removed inline handlers and styles. Shopping links use `noopener` and `noreferrer`.
+- Accessibility: condition cards are real toggle buttons, focus is visible, plus a skip link, aria-live status messages and `aria-current` on nav.
+- The "More" tab no longer cycles between views. Hash routing makes the browser Back button work.
 
 ## License
 

@@ -1,3 +1,6 @@
+/* Food as Medicine Companion - style.v1.1.0.css
+   v1.1.0: [FIX] inline style="" attributes moved here (strict CSP); [A11Y] focus-visible rings,
+   skip link, reduced-motion; [NEW] styles for status toast, chips, delete buttons, plate, meals. */
 :root {
   /* Refined dark health-app palette — high contrast, calm, mobile-friendly */
   --bg: #0d1117;
@@ -187,9 +190,57 @@ label { display: block; font-size: 0.85rem; margin-bottom: 2px; color: var(--tex
 
 footer { text-align: center; padding: 12px; color: var(--text-muted); font-size: 0.75rem; }
 
-.hidden { display: none; }
+.hidden { display: none !important; } /* [FIX] must beat component display rules */
 
 .stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
 .stat { background: var(--bg-elevated); padding: 10px; border-radius: var(--radius); text-align: center; }
 .stat strong { display: block; font-size: 1.2rem; color: var(--accent); }
 .stat span { font-size: 0.75rem; color: var(--text-muted); }
+
+/* ---- v1.1.0 additions ---- */
+.mt-12 { margin-top: 12px; }
+.divider { margin: 16px 0; border: 0; border-top: 1px solid var(--border); }
+.skip-link { position: absolute; left: -9999px; top: 0; background: var(--accent); color: #fff; padding: 8px 12px; z-index: 300; }
+.skip-link:focus { left: 8px; }
+:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
+a { color: var(--accent-hover); }
+
+.status {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(var(--bottom-nav-h) + var(--safe-bottom) + 12px);
+  background: var(--bg-elevated); border: 1px solid var(--accent); color: var(--text);
+  padding: 10px 14px; border-radius: var(--radius); box-shadow: var(--shadow);
+  z-index: 250; max-width: 90vw; font-size: 0.9rem;
+}
+.status.error { border-color: var(--danger); }
+
+/* condition cards are now <button>s (keyboard accessible) — reset native button styling */
+button.condition-card { width: 100%; text-align: left; color: var(--text); font: inherit; margin-bottom: 0; }
+.condition-summary { margin-top: 8px; font-size: 0.9rem; }
+
+.chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.btn.chip { margin: 0; text-decoration: none; display: inline-block; }
+.btn.danger { background: transparent; border: 1px solid var(--danger); color: var(--danger); }
+.file-btn { display: block; width: 100%; text-align: center; margin-top: 8px; padding: 12px 16px; font-size: 1rem; }
+.visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.icon-btn { background: none; border: 1px solid var(--border); color: var(--text-muted); border-radius: 8px; padding: 6px 10px; cursor: pointer; flex-shrink: 0; margin-left: 8px; }
+.icon-btn:hover { color: var(--danger); border-color: var(--danger); }
+
+.form-row-4 { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 480px) { .form-row-4 { grid-template-columns: 1fr 1fr; } }
+
+.section-title { margin: 16px 0 8px; color: var(--accent); }
+.card ul, .card ol { margin-left: 18px; }
+.card h4 { margin: 8px 0 4px; }
+details.meal summary { cursor: pointer; }
+details.meal[open] summary { margin-bottom: 6px; }
+li.highlight strong { color: var(--accent-hover); }
+
+.plate { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; width: 180px; height: 180px; border-radius: 50%; overflow: hidden; margin: 12px auto; border: 3px solid var(--border); font-size: 0.8rem; text-align: center; }
+.plate > div { display: flex; align-items: center; justify-content: center; color: #fff; }
+.plate-veg { grid-row: 1 / 3; background: #2ea043; }
+.plate-pro { background: #8250df; }
+.plate-carb { background: #bf8700; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
