@@ -65,12 +65,19 @@
         </form>
       </div>
       <div id="suggested-tests" class="card"></div>
+      <div id="test-schedule" class="card"></div>
       <div id="blood-list"></div>
     </section>
 
     <section id="tracker" class="view hidden">
       <div class="card">
-        <h2>Log food</h2>
+        <h2>Recommended foods</h2>
+        <p class="muted">Based on your conditions. Tap to log quickly.</p>
+        <div id="recommended-foods"></div>
+      </div>
+
+      <div class="card">
+        <h2>Log food or custom meal</h2>
         <form id="tracker-form" onsubmit="addFoodLog(event)">
           <label>Food</label>
           <select id="food-select" required>
@@ -88,6 +95,10 @@
           </div>
           <button type="submit" class="btn">Add to log</button>
         </form>
+        <hr style="margin:16px 0;border-color:var(--border)">
+        <h4>Custom meal</h4>
+        <input type="text" id="meal-name" placeholder="Meal name (e.g. Bean bowl)">
+        <p class="muted">Select foods above then add notes, or just log individual items.</p>
       </div>
 
       <div class="card">
