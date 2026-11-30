@@ -8,7 +8,6 @@ const STORAGE = {
   profile: "fam_profile"
 };
 
-// Safe JSON parse with fallback (prevents crash on corrupt localStorage)
 function safeParse(key, fallback) {
   try {
     const raw = localStorage.getItem(key);
@@ -34,11 +33,19 @@ function save() {
     localStorage.setItem(STORAGE.logs, JSON.stringify(foodLogs));
     localStorage.setItem(STORAGE.profile, JSON.stringify(profile));
   } catch (e) {
-    console.warn("localStorage write failed (quota?):", e);
+    console.warn("localStorage write failed:", e);
   }
 }
 
 function $(id) { return document.getElementById(id); }
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&")
+    .replace(/</g, "<")
+    .replace(/>/g, ">")
+    .replace(/"/g, """);
+}
 
 function showView(view) {
   document.querySelectorAll(".view").forEach(el => el.classList.add("hidden"));
@@ -111,12 +118,18 @@ function toggleCondition(id) {
   if (currentView === "tracker") renderTracker();
 }
 
-function escapeHtml(str) {
-  return String(str ?? "")
-    .replace(/&/g, "&")
-    .replace(/</g, "<")
-    .replace(/>/g, ">")
-    .replace(/"/g, """);
+function getConditionConflicts() {
+  const warnings = [];
+  if (selectedConditions.includes("ckd")) {
+    warnings.push("CKD selected: potassium, phosphorus, and protein needs are individualized. Discuss high-potassium foods with your clinician.");
+  }
+  if (selectedConditions.includes("celiac")) {
+    warnings.push("Celiac selected: confirm gluten-free status of packaged foods and oats.");
+  }
+  if (selectedConditions.includes("gout") && selectedConditions.includes("ckd")) {
+    warnings.push("Gout + CKD: purine and fluid advice may differ. Follow your clinician.");
+  }
+  return warnings;
 }
 
 function renderRecommendations() {
@@ -126,7 +139,11 @@ function renderRecommendations() {
     out.innerHTML = "<p class='muted'>Select one or more conditions above to see tailored food strategy.</p>";
     return;
   }
-  let html = "<div class='warning-box'><strong>Important:</strong> This is educational information only. Foods do not cure or reverse disease. Always work with your clinician or registered dietitian. Individual needs (kidney disease, medications, pregnancy, etc.) change what is safe.</div>";
+  let html = "<div class='warning-box'><strong>Important:</strong> This is educational information only. Foods do not cure or reverse disease. Always work with your clinician or registered dietitian.</div>";
+  const conflicts = getConditionConflicts();
+  if (conflicts.length) {
+    html += "<div class='warning-box'>" + conflicts.map(escapeHtml).join("<br>") + "</div>";
+  }
   selectedConditions.forEach(id => {
     const c = CONDITIONS.find(x => x.id === id);
     if (!c) return;
@@ -140,7 +157,7 @@ function renderRecommendations() {
         <p style="margin-top:10px"><strong>Limit / watch:</strong></p>
         <ul>${(c.limit || []).map(x => `<li>${escapeHtml(x)}</li>`).join("")}</ul>
         <div class="warning-box">${escapeHtml(c.limitation)}</div>
-        <p class="muted">Related labs often discussed: ${escapeHtml((c.bloodMarkers || []).join(", "))}</p>
+        <p class="muted">Related labs: ${escapeHtml((c.bloodMarkers || []).join(", "))}</p>
       </div>
     `;
   });
@@ -156,8 +173,20 @@ function getRecommendedItems() {
   return [...items];
 }
 
+function getFrequentFoods(limit = 6) {
+  const counts = {};
+  foodLogs.forEach(l => {
+    counts[l.name] = (counts[l.name] || 0) + 1;
+  });
+  return Object.entries(counts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([name]) => name);
+}
+
 function renderTracker() {
   const recItems = getRecommendedItems();
+  const frequent = getFrequentFoods();
 
   const select = $("food-select");
   if (select) {
@@ -197,11 +226,28 @@ function renderTracker() {
     }
   }
 
+  const freqEl = $("frequent-foods");
+  if (freqEl) {
+    freqEl.innerHTML = "";
+    if (frequent.length === 0) {
+      freqEl.innerHTML = "<p class='muted'>Log a few foods to see your frequent items here.</p>";
+    } else {
+      frequent.forEach(name => {
+        const btn = document.createElement("button");
+        btn.className = "btn secondary";
+        btn.style.margin = "4px";
+        btn.textContent = name;
+        btn.addEventListener("click", () => quickLog(name));
+        freqEl.appendChild(btn);
+      });
+    }
+  }
+
   const hint = $("meal-hint");
   if (hint) {
     hint.textContent = recItems.length
-      ? "Suggested for your conditions: " + recItems.slice(0, 5).join(", ")
-      : "Select conditions for personalized meal ideas.";
+      ? "Suggested: " + recItems.slice(0, 5).join(", ")
+      : "Select conditions for personalized ideas.";
   }
 
   updateTodaySummary();
@@ -212,7 +258,7 @@ function renderTracker() {
   list.innerHTML = "";
   const recent = [...foodLogs].slice(-15).reverse();
   if (recent.length === 0) {
-    list.innerHTML = "<p class='muted'>No entries yet. Add a food above.</p>";
+    list.innerHTML = "<p class='muted'>No entries yet.</p>";
   } else {
     recent.forEach(log => {
       const div = document.createElement("div");
@@ -252,6 +298,13 @@ function quickLog(name) {
   renderTracker();
 }
 
+function computePlateScore(fib, pro, cal) {
+  const fibScore = Math.min(1, fib / 25);
+  const proScore = Math.min(1, pro / 60);
+  const score = Math.round(((fibScore * 0.5) + (proScore * 0.5)) * 100);
+  return score;
+}
+
 function updateTodaySummary() {
   const today = new Date().toISOString().slice(0, 10);
   const todayLogs = foodLogs.filter(l => l.date === today);
@@ -266,6 +319,7 @@ function updateTodaySummary() {
   const fibPct = Math.min(100, Math.round((fib / fiberGoal) * 100));
   const proPct = Math.min(100, Math.round((pro / proteinGoal) * 100));
   const calPct = Math.min(100, Math.round((cal / calGoal) * 100));
+  const plateScore = computePlateScore(fib, pro, cal);
 
   const progress = $("today-progress");
   if (progress) {
@@ -282,6 +336,10 @@ function updateTodaySummary() {
         <div class="progress-label"><span>Calories</span><span>${cal} / ${calGoal}</span></div>
         <div class="progress-bar"><div class="progress-fill" style="width:${calPct}%"></div></div>
       </div>
+      <div class="progress-row">
+        <div class="progress-label"><span>Plate score</span><span>${plateScore}%</span></div>
+        <div class="progress-bar"><div class="progress-fill ${plateScore < 50 ? "low" : "good"}" style="width:${plateScore}%"></div></div>
+      </div>
     `;
   }
 
@@ -290,9 +348,12 @@ function updateTodaySummary() {
     const tips = [];
     if (fib < fiberGoal * 0.6) tips.push("Fiber is low — add beans, oats, berries, or vegetables.");
     if (pro < proteinGoal * 0.5) tips.push("Protein is modest — include fish, yogurt, tofu, or eggs.");
+    if (plateScore < 40) tips.push("Plate score is low — aim for more vegetables and protein relative to refined carbs.");
     if (todayLogs.length === 0) tips.push("Nothing logged yet today.");
     else tips.push(`${todayLogs.length} item${todayLogs.length > 1 ? "s" : ""} logged.`);
     if (selectedConditions.includes("htn") || selectedConditions.includes("cad")) tips.push("Keep sodium modest and favor potassium-rich plants.");
+    const conflicts = getConditionConflicts();
+    if (conflicts.length) tips.push(conflicts[0]);
     bullets.innerHTML = tips.map(t => `<li>${escapeHtml(t)}</li>`).join("");
   }
 }
@@ -343,7 +404,7 @@ function updateCharts() {
   const ctx2 = $("chart-fiber");
   if (!ctx1 || !ctx2) return;
   if (typeof Chart === "undefined") {
-    ctx1.parentElement.innerHTML = "<p class='muted'>Charts unavailable (Chart.js failed to load).</p>";
+    if (ctx1.parentElement) ctx1.parentElement.innerHTML = "<p class='muted'>Charts unavailable.</p>";
     return;
   }
 
@@ -433,7 +494,7 @@ function renderBlood() {
       if (c) (c.bloodMarkers || []).forEach(m => set.add(m));
     });
     suggested.innerHTML = set.size
-      ? `<p>Labs often discussed for your conditions: <strong>${escapeHtml([...set].join(", "))}</strong>. Confirm with your clinician.</p>`
+      ? `<p>Labs often discussed: <strong>${escapeHtml([...set].join(", "))}</strong>. Confirm with your clinician.</p>`
       : "<p class='muted'>Select conditions to see commonly related labs.</p>";
   }
 
@@ -495,11 +556,13 @@ function renderHome() {
   const cal = todayLogs.reduce((s, l) => s + (Number(l.calories) || 0), 0);
   const fib = todayLogs.reduce((s, l) => s + (Number(l.fiber) || 0), 0);
   const pro = todayLogs.reduce((s, l) => s + (Number(l.protein) || 0), 0);
+  const plate = computePlateScore(fib, pro, cal);
   el.innerHTML = `
     <div class="stat-row">
       <div class="stat"><strong>${cal}</strong><span>kcal</span></div>
       <div class="stat"><strong>${fib.toFixed(0)}g</strong><span>fiber</span></div>
       <div class="stat"><strong>${pro.toFixed(0)}g</strong><span>protein</span></div>
+      <div class="stat"><strong>${plate}%</strong><span>plate</span></div>
     </div>
   `;
 }
@@ -508,7 +571,7 @@ function renderShopping() {
   const out = $("shopping-list");
   if (!out) return;
   if (selectedConditions.length === 0) {
-    out.innerHTML = "<p class='muted'>Select conditions first to generate a shopping list of relevant foods.</p>";
+    out.innerHTML = "<p class='muted'>Select conditions first to generate a shopping list.</p>";
     return;
   }
   const items = new Set();
@@ -518,7 +581,7 @@ function renderShopping() {
   });
   ["extra virgin olive oil", "oats", "beans", "leafy greens", "berries", "nuts"].forEach(s => items.add(s));
 
-  let html = "<div class='warning-box'>Links open search results. Prices and availability vary.</div><div class='grid'>";
+  let html = "<div class='warning-box'>Links open search results. Prices vary.</div><div class='grid'>";
   [...items].forEach(item => {
     const q = encodeURIComponent(item);
     html += `
@@ -570,7 +633,7 @@ function renderProfile() {
   el.innerHTML = `
     <div class="card">
       <h3>${escapeHtml(name)}'s Nutrition Profile</h3>
-      <p class="muted">All data stays in your browser (localStorage). Clearing browser data removes it.</p>
+      <p class="muted">All data stays in your browser. Clearing browser data removes it.</p>
       <div class="stat-row" style="margin-top:16px">
         <div class="stat"><strong>${selectedConditions.length}</strong><span>conditions</span></div>
         <div class="stat"><strong>${bloodTests.length}</strong><span>labs</span></div>
