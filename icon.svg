@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Food as Medicine v1.2.0 icon: leaf on a plate. Full-bleed background so it is maskable. -->
+  <rect width="512" height="512" fill="#15803d"/>
+  <circle cx="256" cy="256" r="150" fill="#ffffff"/>
+  <circle cx="256" cy="256" r="120" fill="none" stroke="#d3dcd6" stroke-width="6"/>
+  <path d="M190 322 C190 230 250 178 334 176 C334 262 286 322 204 326 Z" fill="#15803d"/>
+  <path d="M200 316 C236 276 270 244 312 204" stroke="#ffffff" stroke-width="10" fill="none" stroke-linecap="round"/>
+</svg>

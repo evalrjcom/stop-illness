@@ -1,10 +1,11 @@
-// Food as Medicine Companion - Knowledge Base - data.v1.1.0.js
+// Food as Medicine Companion - Knowledge Base - data.v1.2.0.js
+// v1.2.0: no data changes (version bumped with the release; see README changelog).
 // Synthesized from evidence-based guidance. Foods support health; they do not cure or replace medical care.
 //
 // v1.1.0 CHANGES (audit):
 //  - [FIX] SUPERFOODS_LI and EASY_MEALS referenced 12 condition ids (obesity, lipids, prediabetes, pcos,
 //          oa, masld, depression, osteo, constipation, flu_cold, anemia, gout) that did not exist in
-//          CONDITIONS. All 12 are now defined, so every reference resolves (checked by tools/check_data.v1.1.0.js).
+//          CONDITIONS. All 12 are now defined, so every reference resolves (checked by tools/check_data.v1.2.0.js).
 //  - [FIX] "Blood pressure" was listed as a blood marker with no unit/range; split into Systolic/Diastolic BP.
 //  - [FIX] BLOOD_MARKERS only defined 2 of the ~20 markers referenced by conditions -> no units/ranges shown.
 //  - [FIX] FOODS had 3 items, so the food logger was nearly unusable; expanded to 34 with USDA-based values
@@ -12,7 +13,7 @@
 //  - [FIX] TEST_SCHEDULE only had a generic lipid entry; now keyed by condition with typical guideline intervals.
 //  - [NEW] DATA_VERSION, FIBER_GOAL constants; all tables frozen to prevent accidental runtime mutation.
 
-const DATA_VERSION = "1.1.0";
+const DATA_VERSION = "1.2.0";
 
 const CONDITIONS = [
   {

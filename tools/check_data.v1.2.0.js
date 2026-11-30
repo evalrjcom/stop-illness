@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// check_data.v1.1.0.js — referential-integrity checks for js/data.v1.1.0.js
-// Usage: node tools/check_data.v1.1.0.js   (exit code 1 on any error; suitable for CI)
+// check_data.v1.2.0.js — referential-integrity checks for js/data.v1.2.0.js
+// Usage: node tools/check_data.v1.2.0.js   (exit code 1 on any error; suitable for CI)
 "use strict";
 const path = require("path");
-const d = require(path.join(__dirname, "..", "js", "data.v1.1.0.js"));
+const d = require(path.join(__dirname, "..", "js", "data.v1.2.0.js"));
 
 const errors = [];
 const warn = [];
