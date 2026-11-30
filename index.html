@@ -2,83 +2,65 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Food as Medicine Companion</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Food as Medicine</title>
   <link rel="stylesheet" href="css/style.css">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
 <body>
   <div class="disclaimer-banner">
-    <strong>Not medical advice.</strong> Foods and nutrients can support health and symptom management but do not reliably cure or reverse disease. Always consult a physician or registered dietitian before changing diet, supplements, or medications. Seek urgent care for severe symptoms.
+    <strong>Not medical advice.</strong> Foods support health; they do not cure disease. Consult a clinician.
   </div>
 
   <header>
-    <h1>Food as Medicine Companion</h1>
-    <nav>
-      <button data-view="home" class="active">Home</button>
-      <button data-view="conditions">Conditions</button>
-      <button data-view="blood">Blood Tests</button>
-      <button data-view="tracker">Nutrition Tracker</button>
-      <button data-view="ratios">Ratios & Recipes</button>
-      <button data-view="shopping">Shopping</button>
-      <button data-view="profile">Profile</button>
-    </nav>
+    <h1>Food as Medicine</h1>
   </header>
 
   <main>
-    <!-- Home -->
     <section id="home" class="view">
       <div class="card">
-        <h2>Welcome</h2>
-        <p>This companion helps you explore evidence-informed food strategies for common conditions, track relevant blood markers, log meals, and generate practical shopping lists and recipes.</p>
-        <p style="margin-top:12px">It synthesizes cautious guidance from major organizations (ADA, AHA, NIDDK, NCCIH) and well-known dietary patterns (Mediterranean, DASH). Superfoods are nutrient-dense options within a pattern — not cures.</p>
-        <div class="warning-box">
-          Strongest foundation: a Mediterranean/DASH-style pattern emphasizing vegetables, fruit, beans, whole grains, nuts, olive oil, and fish, while reducing ultra-processed foods, sugary drinks, excess sodium, and processed meats.
-        </div>
-        <p style="margin-top:12px">All data is stored only in your browser. Nothing is sent to a server.</p>
+        <h2>Today</h2>
+        <div id="home-today"></div>
+        <button class="btn" onclick="showView('tracker')">Log food</button>
       </div>
       <div class="card">
-        <h3>How to use</h3>
-        <ol style="margin-left:18px">
-          <li>Select conditions that apply to you (Conditions tab).</li>
-          <li>Log blood test results and see changes over time (Blood Tests).</li>
-          <li>Track daily foods and view calorie/fiber graphs (Nutrition Tracker).</li>
-          <li>Review plate ratios and simple recipes.</li>
-          <li>Generate shopping links for relevant foods.</li>
-        </ol>
+        <h3>Quick tips</h3>
+        <ul class="summary-bullets">
+          <li>Half your plate non-starchy vegetables.</li>
+          <li>Aim for fiber from beans, oats, fruit, and greens.</li>
+          <li>Choose olive oil, nuts, and fish over processed fats.</li>
+        </ul>
       </div>
     </section>
 
-    <!-- Conditions -->
     <section id="conditions" class="view hidden">
       <div class="card">
-        <h2>Select conditions</h2>
-        <p class="muted">Click cards to select. Recommendations appear below. You can select multiple.</p>
+        <h2>Your conditions</h2>
+        <p class="muted">Tap to select. Recommendations stay focused and cautious.</p>
       </div>
       <div id="condition-list" class="grid"></div>
-      <div id="recommendations" style="margin-top:20px"></div>
+      <div id="recommendations" style="margin-top:12px"></div>
     </section>
 
-    <!-- Blood Tests -->
     <section id="blood" class="view hidden">
       <div class="card">
-        <h2>Blood test tracker</h2>
-        <p class="muted">Enter values from your labs. Reference ranges are general and vary. Discuss all results with your clinician.</p>
+        <h2>Blood tests</h2>
+        <p class="muted">Log lab values. Changes are shown relative to prior results.</p>
         <form id="blood-form" onsubmit="addBloodTest(event)">
+          <label>Marker</label>
+          <select id="blood-marker" required>
+            <option value="">Select…</option>
+          </select>
           <div class="form-row">
-            <div>
-              <label>Marker</label>
-              <select id="blood-marker" required>
-                <option value="">Select…</option>
-              </select>
-            </div>
             <div>
               <label>Value</label>
               <input type="number" id="blood-value" step="any" required placeholder="e.g. 112">
             </div>
+            <div>
+              <label>Date</label>
+              <input type="date" id="blood-date">
+            </div>
           </div>
-          <label>Date</label>
-          <input type="date" id="blood-date">
           <button type="submit" class="btn">Add result</button>
         </form>
       </div>
@@ -86,67 +68,77 @@
       <div id="blood-list"></div>
     </section>
 
-    <!-- Tracker -->
     <section id="tracker" class="view hidden">
       <div class="card">
-        <h2>Nutrition tracker</h2>
-        <div id="today-totals"></div>
-        <form id="tracker-form" onsubmit="addFoodLog(event)" style="margin-top:16px">
+        <h2>Log food</h2>
+        <form id="tracker-form" onsubmit="addFoodLog(event)">
+          <label>Food</label>
+          <select id="food-select" required>
+            <option value="">Select food…</option>
+          </select>
           <div class="form-row">
             <div>
-              <label>Food</label>
-              <select id="food-select" required>
-                <option value="">Select food…</option>
-              </select>
-            </div>
-            <div>
-              <label>Quantity (servings)</label>
+              <label>Servings</label>
               <input type="number" id="food-qty" value="1" min="0.25" step="0.25">
             </div>
+            <div>
+              <label>Date</label>
+              <input type="date" id="log-date">
+            </div>
           </div>
-          <label>Date</label>
-          <input type="date" id="log-date">
-          <button type="submit" class="btn">Log food</button>
+          <button type="submit" class="btn">Add to log</button>
         </form>
       </div>
+
       <div class="card">
-        <h3>Calories (last 14 days)</h3>
+        <h3>Today’s summary</h3>
+        <div id="today-progress"></div>
+        <ul id="today-bullets" class="summary-bullets"></ul>
+      </div>
+
+      <div class="card">
+        <h3>14-day trend</h3>
+        <div class="chart-container"><canvas id="chart-fiber"></canvas></div>
         <div class="chart-container"><canvas id="chart-calories"></canvas></div>
       </div>
+
       <div class="card">
-        <h3>Fiber (g, last 14 days)</h3>
-        <div class="chart-container"><canvas id="chart-fiber"></canvas></div>
+        <h3>Recent entries</h3>
+        <div id="log-list"></div>
       </div>
-      <h3 style="margin:16px 0 8px">Recent logs</h3>
-      <div id="log-list"></div>
     </section>
 
-    <!-- Ratios & Recipes -->
     <section id="ratios" class="view hidden">
       <div id="ratios-content"></div>
     </section>
 
-    <!-- Shopping -->
     <section id="shopping" class="view hidden">
       <div class="card">
-        <h2>Shopping links</h2>
-        <p class="muted">Based on your selected conditions plus common staples. Opens external search pages.</p>
+        <h2>Shopping ideas</h2>
+        <p class="muted">Based on your conditions. Opens external search.</p>
       </div>
       <div id="shopping-list"></div>
     </section>
 
-    <!-- Profile -->
     <section id="profile" class="view hidden">
       <div class="card">
-        <label>Display name (optional, local only)</label>
+        <label>Name (local only)</label>
         <input type="text" id="profile-name" placeholder="Your name">
       </div>
       <div id="profile-view"></div>
     </section>
   </main>
 
+  <nav class="bottom-nav">
+    <button data-view="home" class="active"><span class="icon">🏠</span>Home</button>
+    <button data-view="tracker"><span class="icon">📊</span>Track</button>
+    <button data-view="conditions"><span class="icon">🩺</span>Conditions</button>
+    <button data-view="blood"><span class="icon">🩸</span>Labs</button>
+    <button data-view="more"><span class="icon">⋯</span>More</button>
+  </nav>
+
   <footer>
-    Educational tool only · Data stays in your browser · Prepared 2026 · Always seek professional medical advice
+    Educational only · Data stays in your browser · Always seek professional advice
   </footer>
 
   <script src="js/data.js"></script>
