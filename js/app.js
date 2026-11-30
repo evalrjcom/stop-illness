@@ -29,8 +29,8 @@ function showView(view) {
   document.querySelectorAll(".view").forEach(el => el.classList.add("hidden"));
   const el = $(view);
   if (el) el.classList.remove("hidden");
-  document.querySelectorAll("nav button").forEach(btn => {
-    btn.classList.toggle("active", btn.dataset.view === view);
+  document.querySelectorAll(".bottom-nav button").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.view === view || (view === "ratios" && btn.dataset.view === "more"));
   });
   currentView = view;
   if (view === "tracker") renderTracker();
@@ -39,15 +39,23 @@ function showView(view) {
   if (view === "conditions") renderConditions();
   if (view === "shopping") renderShopping();
   if (view === "ratios") renderRatios();
+  if (view === "home") renderHome();
 }
 
 function init() {
-  // Nav
-  document.querySelectorAll("nav button").forEach(btn => {
-    btn.addEventListener("click", () => showView(btn.dataset.view));
+  document.querySelectorAll(".bottom-nav button").forEach(btn => {
+    btn.addEventListener("click", (e) => {
+      const view = btn.dataset.view;
+      if (view === "more") {
+        const order = ["ratios", "shopping", "profile"];
+        const next = order[(order.indexOf(currentView) + 1) % order.length] || "ratios";
+        showView(next);
+      } else {
+        showView(view);
+      }
+    });
   });
 
-  // Profile name
   const nameInput = $("profile-name");
   if (nameInput) {
     nameInput.value = profile.name || "";
@@ -61,7 +69,6 @@ function init() {
   showView("home");
 }
 
-// ---------- Conditions ----------
 function renderConditions() {
   const list = $("condition-list");
   if (!list) return;
@@ -116,7 +123,6 @@ function renderRecommendations() {
   out.innerHTML = html;
 }
 
-// ---------- Blood Tests ----------
 function renderBlood() {
   const form = $("blood-form");
   if (!form) return;
@@ -155,7 +161,6 @@ function renderBlood() {
     });
   }
 
-  // Suggested tests based on conditions
   const suggested = $("suggested-tests");
   if (suggested) {
     const set = new Set();
@@ -190,7 +195,23 @@ function deleteBlood(index) {
   renderBlood();
 }
 
-// ---------- Nutrition Tracker ----------
+function renderHome() {
+  const el = $("home-today");
+  if (!el) return;
+  const today = new Date().toISOString().slice(0, 10);
+  const todayLogs = foodLogs.filter(l => l.date === today);
+  const cal = todayLogs.reduce((s, l) => s + l.calories, 0);
+  const fib = todayLogs.reduce((s, l) => s + l.fiber, 0);
+  const pro = todayLogs.reduce((s, l) => s + l.protein, 0);
+  el.innerHTML = `
+    <div class="stat-row">
+      <div class="stat"><strong>${cal}</strong><span>kcal</span></div>
+      <div class="stat"><strong>${fib.toFixed(0)}g</strong><span>fiber</span></div>
+      <div class="stat"><strong>${pro.toFixed(0)}g</strong><span>protein</span></div>
+    </div>
+  `;
+}
+
 function renderTracker() {
   const select = $("food-select");
   if (select && select.options.length <= 1) {
@@ -202,26 +223,73 @@ function renderTracker() {
     });
   }
 
+  updateTodaySummary();
+  updateCharts();
+
   const list = $("log-list");
   list.innerHTML = "";
-  const recent = [...foodLogs].slice(-20).reverse();
+  const recent = [...foodLogs].slice(-15).reverse();
   if (recent.length === 0) {
-    list.innerHTML = "<p class='muted'>No meals logged yet.</p>";
+    list.innerHTML = "<p class='muted'>No entries yet. Add a food above.</p>";
   } else {
     recent.forEach(log => {
       const div = document.createElement("div");
-      div.className = "card";
+      div.className = "log-item";
       div.innerHTML = `
-        <strong>${log.date}</strong> — ${log.name}<br>
-        <span class="muted">${log.calories} kcal · ${log.fiber}g fiber · ${log.protein}g protein</span>
-        <button class="btn secondary" style="margin-left:8px;font-size:0.8rem" onclick="deleteLog('${log.id}')">Remove</button>
+        <div>
+          <div>${log.name}</div>
+          <div class="muted">${log.date} · ${log.calories} kcal · ${log.fiber}g fiber</div>
+        </div>
+        <button class="btn secondary" onclick="deleteLog('${log.id}')">✕</button>
       `;
       list.appendChild(div);
     });
   }
+}
 
-  updateCharts();
-  updateTotals();
+function updateTodaySummary() {
+  const today = new Date().toISOString().slice(0, 10);
+  const todayLogs = foodLogs.filter(l => l.date === today);
+  const cal = todayLogs.reduce((s, l) => s + l.calories, 0);
+  const fib = todayLogs.reduce((s, l) => s + l.fiber, 0);
+  const pro = todayLogs.reduce((s, l) => s + l.protein, 0);
+
+  const fiberGoal = 30;
+  const proteinGoal = 80;
+  const calGoal = 2000;
+
+  const fibPct = Math.min(100, Math.round((fib / fiberGoal) * 100));
+  const proPct = Math.min(100, Math.round((pro / proteinGoal) * 100));
+  const calPct = Math.min(100, Math.round((cal / calGoal) * 100));
+
+  const progress = $("today-progress");
+  if (progress) {
+    progress.innerHTML = `
+      <div class="progress-row">
+        <div class="progress-label"><span>Fiber</span><span>${fib.toFixed(1)} / ${fiberGoal} g</span></div>
+        <div class="progress-bar"><div class="progress-fill ${fibPct < 50 ? "low" : "good"}" style="width:${fibPct}%"></div></div>
+      </div>
+      <div class="progress-row">
+        <div class="progress-label"><span>Protein</span><span>${pro.toFixed(1)} / ${proteinGoal} g</span></div>
+        <div class="progress-bar"><div class="progress-fill ${proPct < 50 ? "low" : "good"}" style="width:${proPct}%"></div></div>
+      </div>
+      <div class="progress-row">
+        <div class="progress-label"><span>Calories</span><span>${cal} / ${calGoal}</span></div>
+        <div class="progress-bar"><div class="progress-fill" style="width:${calPct}%"></div></div>
+      </div>
+    `;
+  }
+
+  const bullets = $("today-bullets");
+  if (bullets) {
+    const tips = [];
+    if (fib < fiberGoal * 0.6) tips.push("Fiber is low — add beans, oats, berries, or vegetables.");
+    if (pro < proteinGoal * 0.5) tips.push("Protein is modest — include fish, yogurt, tofu, or eggs.");
+    if (todayLogs.length === 0) tips.push("Nothing logged yet today.");
+    else tips.push(`${todayLogs.length} item${todayLogs.length > 1 ? "s" : ""} logged.`);
+    if (selectedConditions.includes("htn") || selectedConditions.includes("cad")) tips.push("Keep sodium modest and favor potassium-rich plants.");
+    bullets.innerHTML = tips.map(t => `<li>${t}</li>`).join("");
+  }
 }
 
 function addFoodLog(e) {
@@ -245,6 +313,7 @@ function addFoodLog(e) {
   save();
   $("tracker-form").reset();
   renderTracker();
+  if (currentView === "home") renderHome();
 }
 
 function deleteLog(id) {
@@ -253,32 +322,12 @@ function deleteLog(id) {
   renderTracker();
 }
 
-function updateTotals() {
-  const today = new Date().toISOString().slice(0, 10);
-  const todayLogs = foodLogs.filter(l => l.date === today);
-  const cal = todayLogs.reduce((s, l) => s + l.calories, 0);
-  const fib = todayLogs.reduce((s, l) => s + l.fiber, 0);
-  const pro = todayLogs.reduce((s, l) => s + l.protein, 0);
-  const el = $("today-totals");
-  if (el) {
-    el.innerHTML = `
-      <div class="profile-summary">
-        <div class="stat"><strong>${cal}</strong> kcal today</div>
-        <div class="stat"><strong>${fib.toFixed(1)}g</strong> fiber</div>
-        <div class="stat"><strong>${pro.toFixed(1)}g</strong> protein</div>
-      </div>
-    `;
-  }
-}
-
 function updateCharts() {
-  // Group by date
   const byDate = {};
   foodLogs.forEach(l => {
-    if (!byDate[l.date]) byDate[l.date] = { cal: 0, fiber: 0, protein: 0 };
+    if (!byDate[l.date]) byDate[l.date] = { cal: 0, fiber: 0 };
     byDate[l.date].cal += l.calories;
     byDate[l.date].fiber += l.fiber;
-    byDate[l.date].protein += l.protein;
   });
   const dates = Object.keys(byDate).sort().slice(-14);
   const calData = dates.map(d => byDate[d].cal);
@@ -291,26 +340,29 @@ function updateCharts() {
   if (charts.cal) charts.cal.destroy();
   if (charts.fiber) charts.fiber.destroy();
 
-  charts.cal = new Chart(ctx1, {
-    type: "line",
-    data: {
-      labels: dates,
-      datasets: [{ label: "Calories", data: calData, borderColor: "#3d8b7a", tension: 0.2, fill: false }]
-    },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
-  });
+  const common = {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: { legend: { display: false }, tooltip: { backgroundColor: "#1c232d", titleColor: "#e6edf3", bodyColor: "#e6edf3" } },
+    scales: {
+      x: { ticks: { color: "#8b949e", maxRotation: 0 }, grid: { color: "#30363d" } },
+      y: { beginAtZero: true, ticks: { color: "#8b949e" }, grid: { color: "#30363d" } }
+    }
+  };
 
   charts.fiber = new Chart(ctx2, {
     type: "bar",
-    data: {
-      labels: dates,
-      datasets: [{ label: "Fiber (g)", data: fibData, backgroundColor: "#3d8b7a" }]
-    },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+    data: { labels: dates, datasets: [{ label: "Fiber (g)", data: fibData, backgroundColor: "#3d8b7a", borderRadius: 4 }] },
+    options: common
+  });
+
+  charts.cal = new Chart(ctx1, {
+    type: "line",
+    data: { labels: dates, datasets: [{ label: "Calories", data: calData, borderColor: "#3d8b7a", tension: 0.3, fill: false, pointRadius: 2 }] },
+    options: common
   });
 }
 
-// ---------- Shopping ----------
 function renderShopping() {
   const out = $("shopping-list");
   if (!out) return;
@@ -323,10 +375,9 @@ function renderShopping() {
     const c = CONDITIONS.find(x => x.id === id);
     if (c && c.shopping) c.shopping.forEach(s => items.add(s));
   });
-  // Always useful staples
   ["extra virgin olive oil", "oats", "beans", "leafy greens", "berries", "nuts"].forEach(s => items.add(s));
 
-  let html = "<div class='warning-box'>Links open search results on Amazon or Google Shopping. Prices and availability vary. This is not an endorsement.</div>";
+  let html = "<div class='warning-box'>Links open search results. Prices and availability vary.</div>";
   html += "<div class='grid'>";
   [...items].forEach(item => {
     const q = encodeURIComponent(item);
@@ -343,7 +394,6 @@ function renderShopping() {
   out.innerHTML = html;
 }
 
-// ---------- Ratios & Recipes ----------
 function renderRatios() {
   const out = $("ratios-content");
   if (!out) return;
@@ -373,7 +423,6 @@ function renderRatios() {
   out.innerHTML = html;
 }
 
-// ---------- Profile ----------
 function renderProfile() {
   const el = $("profile-view");
   if (!el) return;
@@ -382,10 +431,10 @@ function renderProfile() {
     <div class="card">
       <h3>${name}'s Nutrition Profile</h3>
       <p class="muted">All data stays in your browser (localStorage). Clearing browser data removes it.</p>
-      <div class="profile-summary" style="margin-top:16px">
-        <div class="stat"><strong>${selectedConditions.length}</strong> conditions tracked</div>
-        <div class="stat"><strong>${bloodTests.length}</strong> blood results</div>
-        <div class="stat"><strong>${foodLogs.length}</strong> food logs</div>
+      <div class="stat-row" style="margin-top:16px">
+        <div class="stat"><strong>${selectedConditions.length}</strong><span>conditions</span></div>
+        <div class="stat"><strong>${bloodTests.length}</strong><span>labs</span></div>
+        <div class="stat"><strong>${foodLogs.length}</strong><span>logs</span></div>
       </div>
       <button class="btn secondary" style="margin-top:16px" onclick="exportData()">Export data (JSON)</button>
       <button class="btn secondary" style="margin-top:8px" onclick="clearAll()">Clear all local data</button>
@@ -413,5 +462,4 @@ function clearAll() {
   }
 }
 
-// Init on load
 document.addEventListener("DOMContentLoaded", init);
