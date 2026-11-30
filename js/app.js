@@ -40,7 +40,7 @@ function showView(view) {
   if (view === "profile") renderProfile();
   if (view === "conditions") renderConditions();
   if (view === "shopping") renderShopping();
-  if (view === "ratios") { renderRatios(); renderInflammationAndMeals(); }
+  if (view === "ratios") { renderRatios(); renderInflammationAndMeals(); renderSuperfoodsLi(); }
   if (view === "home") renderHome();
 }
 
@@ -123,7 +123,6 @@ function renderTracker() {
     });
   }
   updateTodaySummary();
-  updateCharts();
   const list = $("log-list");
   if (list) list.innerHTML = foodLogs.length ? "" : "<p class='muted'>No entries yet.</p>";
 }
@@ -153,7 +152,6 @@ function updateTodaySummary() {
   if (progress) progress.innerHTML = `<div>Fiber ${fib.toFixed(1)}g · Protein ${pro.toFixed(1)}g · ${cal} kcal</div>`;
 }
 
-function updateCharts() {}
 function renderBlood() {}
 function renderHome() {}
 function renderShopping() {}
@@ -177,6 +175,19 @@ function renderInflammationAndMeals() {
     });
   }
   out.innerHTML = html || "<p class='muted'>Select conditions to see tailored meals.</p>";
+}
+
+function renderSuperfoodsLi() {
+  const out = $("superfoods-li");
+  if (!out || typeof SUPERFOODS_LI === "undefined") return;
+  let html = "<div class=\"card\"><h3>Superfoods highlighted by Dr. William Li</h3><p class=\"muted\">From Eat to Beat Disease research themes. Educational only — not a treatment.</p><ul class=\"summary-bullets\">";
+  SUPERFOODS_LI.forEach(f => {
+    const relevant = selectedConditions.length === 0 || f.conditions.some(c => selectedConditions.includes(c));
+    if (!relevant && selectedConditions.length > 0) return;
+    html += `<li><strong>${escapeHtml(f.name)}</strong> — ${escapeHtml(f.benefit)}</li>`;
+  });
+  html += "</ul></div>";
+  out.innerHTML = html;
 }
 
 document.addEventListener("DOMContentLoaded", init);
