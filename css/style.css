@@ -1,17 +1,19 @@
 :root {
-  --bg: #0e1116;
+  /* Refined dark health-app palette — high contrast, calm, mobile-friendly */
+  --bg: #0d1117;
   --bg-elevated: #161b22;
-  --bg-card: #1c232d;
+  --bg-card: #1c2128;
   --border: #30363d;
-  --text: #e6edf3;
+  --text: #f0f6fc;
   --text-muted: #8b949e;
-  --accent: #3d8b7a;
-  --accent-hover: #4ea08c;
+  --accent: #2ea043;
+  --accent-hover: #3fb950;
+  --accent-soft: rgba(46, 160, 67, 0.15);
   --warning: #d29922;
   --danger: #f85149;
   --success: #3fb950;
   --radius: 12px;
-  --shadow: 0 4px 12px rgba(0,0,0,0.3);
+  --shadow: 0 2px 8px rgba(0,0,0,0.4);
   --bottom-nav-h: 64px;
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
