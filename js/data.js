@@ -55,7 +55,30 @@ const RECIPES = [];
 const PLATE_RATIOS = { standard: { name: "Simple Daily Plate", description: "Half vegetables, quarter protein, quarter fiber-rich carb.", visual: "½ veg | ¼ protein | ¼ fiber carb" }, fiberGoal: "25–38 g fiber/day", omegaNote: "Fatty fish 1–2×/week", sodiumNote: "<2300 mg sodium/day" };
 const TEST_SCHEDULE = { default: [{ test: "Lipid panel", frequency: "Every 1–5 years", note: "Discuss with clinician" }] };
 
-// Shared inflammation guidance (educational only)
+// Superfoods associated with Dr. William Li (Eat to Beat Disease) — educational only
+const SUPERFOODS_LI = [
+  { name: "Green tea", benefit: "Catechins (EGCG); supports metabolic and cellular health", conditions: ["cad", "t2d", "obesity", "lipids"] },
+  { name: "Coffee", benefit: "Polyphenols; associated with lower risk of several chronic conditions in observational data", conditions: ["t2d", "lipids", "depression"] },
+  { name: "Dark chocolate (70%+)", benefit: "Flavanols; supports vascular function", conditions: ["cad", "htn", "lipids"] },
+  { name: "Blueberries", benefit: "Anthocyanins; antioxidant and vascular support", conditions: ["cad", "t2d", "oa", "depression"] },
+  { name: "Strawberries", benefit: "Ellagic acid and vitamin C", conditions: ["cad", "t2d", "obesity"] },
+  { name: "Walnuts", benefit: "Omega-3 ALA, polyphenols", conditions: ["cad", "lipids", "depression", "obesity"] },
+  { name: "Extra virgin olive oil", benefit: "Oleocanthal and monounsaturated fats; Mediterranean pattern staple", conditions: ["cad", "htn", "t2d", "oa", "masld"] },
+  { name: "Tomatoes (cooked)", benefit: "Lycopene; better absorbed with fat", conditions: ["cad"] },
+  { name: "Broccoli and cruciferous vegetables", benefit: "Sulforaphane and fiber", conditions: ["cad", "t2d", "obesity", "constipation"] },
+  { name: "Garlic", benefit: "Allicin and sulfur compounds", conditions: ["cad", "htn", "flu_cold"] },
+  { name: "Ginger", benefit: "Gingerols; anti-inflammatory compounds", conditions: ["oa", "flu_cold"] },
+  { name: "Turmeric (with black pepper/fat)", benefit: "Curcumin; studied for inflammation", conditions: ["oa", "cad"] },
+  { name: "Mushrooms (shiitake, maitake, etc.)", benefit: "Beta-glucans and other bioactive compounds", conditions: ["flu_cold"] },
+  { name: "Salmon and other fatty fish", benefit: "Omega-3 EPA/DHA", conditions: ["cad", "lipids", "depression", "oa"] },
+  { name: "Sardines", benefit: "Omega-3, calcium (with bones), vitamin D", conditions: ["cad", "osteo", "lipids"] },
+  { name: "Beans and lentils", benefit: "Fiber, plant protein, resistant starch", conditions: ["t2d", "htn", "lipids", "obesity", "constipation"] },
+  { name: "Soy foods (tofu, edamame)", benefit: "Isoflavones and complete plant protein", conditions: ["cad", "t2d", "osteo"] },
+  { name: "Flaxseed (ground)", benefit: "ALA and lignans", conditions: ["cad", "lipids", "pcos"] },
+  { name: "Kiwi", benefit: "Vitamin C, fiber, actinidin", conditions: ["constipation"] },
+  { name: "Pomegranate", benefit: "Punicalagins and ellagitannins", conditions: ["cad", "htn"] }
+];
+
 const INFLAMMATION = {
   avoid: [
     "Ultra-processed snacks and ready meals",
@@ -76,7 +99,6 @@ const INFLAMMATION = {
   ]
 };
 
-// Easy overlapping meals (each tagged to multiple conditions)
 const EASY_MEALS = [
   {
     name: "Overnight Oats with Berries",
@@ -130,5 +152,5 @@ const EASY_MEALS = [
 ];
 
 if (typeof module !== "undefined") {
-  module.exports = { CONDITIONS, BLOOD_MARKERS, FOODS, RECIPES, PLATE_RATIOS, TEST_SCHEDULE, INFLAMMATION, EASY_MEALS };
+  module.exports = { CONDITIONS, BLOOD_MARKERS, FOODS, RECIPES, PLATE_RATIOS, TEST_SCHEDULE, INFLAMMATION, EASY_MEALS, SUPERFOODS_LI };
 }
