@@ -1,4 +1,6 @@
-// Food as Medicine Companion - app.v1.1.0.js
+// Food as Medicine Companion - app.v1.2.0.js
+//
+// v1.2.0: [NEW] charts re-read theme colours when the phone switches light/dark (see onThemeChange).
 //
 // v1.1.0 AUDIT CHANGES (see README "Changelog" for the full list). Inline tags used below:
 //   [FIX]  bug fix            [SEC] security hardening
@@ -9,7 +11,7 @@
 "use strict";
 
 (function () {
-  var APP_VERSION = "1.1.0";
+  var APP_VERSION = "1.2.0";
   var SCHEMA_VERSION = 2; // [NEW] bump when stored shapes change; see migrate()
 
   var STORAGE = {
@@ -863,6 +865,15 @@
     $("clear-btn").addEventListener("click", clearData);
 
     $("today-label").textContent = fmtDate(localISO());
+
+    // [NEW v1.2.0] Chart colours are read from CSS variables at creation time, so rebuild the charts
+    // when the OS theme flips (e.g. automatic dark mode at sunset) instead of leaving stale colours.
+    var mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+    function onThemeChange() {
+      Object.keys(charts).forEach(function (k) { try { charts[k].destroy(); } catch (e) { /* ignore */ } delete charts[k]; });
+      if (state.view === "tracker") renderCharts();
+    }
+    if (mq) { if (mq.addEventListener) mq.addEventListener("change", onThemeChange); else if (mq.addListener) mq.addListener(onThemeChange); }
     // Back/Forward and manually edited URLs
     window.addEventListener("hashchange", function () { var v = location.hash.slice(1) || "home"; if (v !== state.view) showView(v); });
     window.addEventListener("popstate", function () { var v = location.hash.slice(1) || "home"; if (v !== state.view) showView(v); });

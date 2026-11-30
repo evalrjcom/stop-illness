@@ -1,5 +1,9 @@
 <!DOCTYPE html>
-<!-- Food as Medicine Companion v1.1.0
+<!-- Food as Medicine Companion v1.2.0
+     v1.2.0 CHANGES (mobile-app colours):
+     - [NEW] Light + dark themes follow the phone's system setting; theme-color per scheme tints the
+             browser/status bar; iOS standalone (Add to Home Screen) metadata; web app manifest + icon.
+     - [FIX] Native controls (date picker, selects) now match the theme via color-scheme.
      v1.1.0 CHANGES (audit):
      - [SEC] Added a strict Content-Security-Policy (no inline script/style, no outbound connections).
      - [SEC] Chart.js now pinned to the real dist file (chart.umd.js) with Subresource Integrity.
@@ -18,16 +22,26 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
-  <meta name="theme-color" content="#0d1117">
+  <!-- [NEW v1.2.0] status/address-bar colour per OS theme -->
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0f14" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Food Rx">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
   <meta name="description" content="Educational food-as-medicine companion: condition-based food ideas, lab log, and nutrition tracker. Data stays in your browser.">
-  <title>Food as Medicine v1.1.0</title>
-  <link rel="stylesheet" href="css/style.v1.1.0.css">
+  <title>Food as Medicine v1.2.0</title>
+  <link rel="stylesheet" href="css/style.v1.2.0.css">
   <!-- [SEC] SRI-pinned; app degrades gracefully (no charts) if the CDN is blocked/offline. -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"
           integrity="sha384-dug+JxfBvklEQdJ4AYuBBAIScUz0bVN73xpy273gcAwHjb3qI0fXmuYNaNfdyYJG"
           crossorigin="anonymous" referrerpolicy="no-referrer" defer></script>
-  <script src="js/data.v1.1.0.js" defer></script>
-  <script src="js/app.v1.1.0.js" defer></script>
+  <script src="js/data.v1.2.0.js" defer></script>
+  <script src="js/app.v1.2.0.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -224,7 +238,7 @@
   </nav>
 
   <footer>
-    Educational only · Data stays in your browser · Always seek professional advice · v1.1.0
+    Educational only · Data stays in your browser · Always seek professional advice · v1.2.0
   </footer>
 </body>
 </html>
