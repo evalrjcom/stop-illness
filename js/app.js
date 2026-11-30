@@ -8,19 +8,34 @@ const STORAGE = {
   profile: "fam_profile"
 };
 
-let selectedConditions = JSON.parse(localStorage.getItem(STORAGE.conditions) || "[]");
-let bloodTests = JSON.parse(localStorage.getItem(STORAGE.blood) || "[]");
-let foodLogs = JSON.parse(localStorage.getItem(STORAGE.logs) || "[]");
-let profile = JSON.parse(localStorage.getItem(STORAGE.profile) || "{}");
+// Safe JSON parse with fallback (prevents crash on corrupt localStorage)
+function safeParse(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    console.warn("Corrupt localStorage key:", key);
+    return fallback;
+  }
+}
+
+let selectedConditions = safeParse(STORAGE.conditions, []);
+let bloodTests = safeParse(STORAGE.blood, []);
+let foodLogs = safeParse(STORAGE.logs, []);
+let profile = safeParse(STORAGE.profile, {});
 
 let currentView = "home";
 let charts = {};
 
 function save() {
-  localStorage.setItem(STORAGE.conditions, JSON.stringify(selectedConditions));
-  localStorage.setItem(STORAGE.blood, JSON.stringify(bloodTests));
-  localStorage.setItem(STORAGE.logs, JSON.stringify(foodLogs));
-  localStorage.setItem(STORAGE.profile, JSON.stringify(profile));
+  try {
+    localStorage.setItem(STORAGE.conditions, JSON.stringify(selectedConditions));
+    localStorage.setItem(STORAGE.blood, JSON.stringify(bloodTests));
+    localStorage.setItem(STORAGE.logs, JSON.stringify(foodLogs));
+    localStorage.setItem(STORAGE.profile, JSON.stringify(profile));
+  } catch (e) {
+    console.warn("localStorage write failed (quota?):", e);
+  }
 }
 
 function $(id) { return document.getElementById(id); }
@@ -30,7 +45,7 @@ function showView(view) {
   const el = $(view);
   if (el) el.classList.remove("hidden");
   document.querySelectorAll(".bottom-nav button").forEach(btn => {
-    btn.classList.toggle("active", btn.dataset.view === view || (view === "ratios" && btn.dataset.view === "more"));
+    btn.classList.toggle("active", btn.dataset.view === view);
   });
   currentView = view;
   if (view === "tracker") renderTracker();
@@ -44,12 +59,12 @@ function showView(view) {
 
 function init() {
   document.querySelectorAll(".bottom-nav button").forEach(btn => {
-    btn.addEventListener("click", (e) => {
+    btn.addEventListener("click", () => {
       const view = btn.dataset.view;
       if (view === "more") {
         const order = ["ratios", "shopping", "profile"];
-        const next = order[(order.indexOf(currentView) + 1) % order.length] || "ratios";
-        showView(next);
+        const idx = order.indexOf(currentView);
+        showView(order[(idx + 1) % order.length]);
       } else {
         showView(view);
       }
@@ -60,7 +75,7 @@ function init() {
   if (nameInput) {
     nameInput.value = profile.name || "";
     nameInput.addEventListener("change", () => {
-      profile.name = nameInput.value.trim();
+      profile.name = nameInput.value.trim().slice(0, 60);
       save();
     });
   }
@@ -77,9 +92,9 @@ function renderConditions() {
     const card = document.createElement("div");
     card.className = "card condition-card" + (selectedConditions.includes(c.id) ? " selected" : "");
     card.innerHTML = `
-      <h4>${c.name}</h4>
-      <div class="muted">${c.category}</div>
-      <p style="margin-top:8px;font-size:0.9rem">${c.summary}</p>
+      <h4>${escapeHtml(c.name)}</h4>
+      <div class="muted">${escapeHtml(c.category)}</div>
+      <p style="margin-top:8px;font-size:0.9rem">${escapeHtml(c.summary)}</p>
     `;
     card.addEventListener("click", () => toggleCondition(c.id));
     list.appendChild(card);
@@ -96,6 +111,14 @@ function toggleCondition(id) {
   if (currentView === "tracker") renderTracker();
 }
 
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&")
+    .replace(/</g, "<")
+    .replace(/>/g, ">")
+    .replace(/"/g, """);
+}
+
 function renderRecommendations() {
   const out = $("recommendations");
   if (!out) return;
@@ -109,15 +132,15 @@ function renderRecommendations() {
     if (!c) return;
     html += `
       <div class="card">
-        <h3>${c.name}</h3>
+        <h3>${escapeHtml(c.name)}</h3>
         <p><strong>What may help (pattern, not a cure):</strong></p>
-        <ul>${c.mayHelp.map(x => `<li>${x}</li>`).join("")}</ul>
+        <ul>${(c.mayHelp || []).map(x => `<li>${escapeHtml(x)}</li>`).join("")}</ul>
         <p style="margin-top:10px"><strong>Key nutrients & sources:</strong></p>
-        <ul>${c.nutrients.map(x => `<li>${x}</li>`).join("")}</ul>
+        <ul>${(c.nutrients || []).map(x => `<li>${escapeHtml(x)}</li>`).join("")}</ul>
         <p style="margin-top:10px"><strong>Limit / watch:</strong></p>
-        <ul>${c.limit.map(x => `<li>${x}</li>`).join("")}</ul>
-        <div class="warning-box">${c.limitation}</div>
-        <p class="muted">Related labs often discussed: ${c.bloodMarkers.join(", ")}</p>
+        <ul>${(c.limit || []).map(x => `<li>${escapeHtml(x)}</li>`).join("")}</ul>
+        <div class="warning-box">${escapeHtml(c.limitation)}</div>
+        <p class="muted">Related labs often discussed: ${escapeHtml((c.bloodMarkers || []).join(", "))}</p>
       </div>
     `;
   });
@@ -136,7 +159,6 @@ function getRecommendedItems() {
 function renderTracker() {
   const recItems = getRecommendedItems();
 
-  // Dynamically rebuild food dropdown based on conditions
   const select = $("food-select");
   if (select) {
     const prev = select.value;
@@ -151,31 +173,42 @@ function renderTracker() {
     const list = selectedConditions.length > 0 ? prioritized.concat(others) : FOODS.map((f, i) => ({ f, i }));
     list.forEach(({ f, i }) => {
       const opt = document.createElement("option");
-      opt.value = i;
+      opt.value = String(i);
       opt.textContent = f.name;
       select.appendChild(opt);
     });
     if (prev) select.value = prev;
   }
 
-  // Recommended foods buttons
   const rec = $("recommended-foods");
   if (rec) {
+    rec.innerHTML = "";
     if (recItems.length === 0) {
       rec.innerHTML = "<p class='muted'>Select conditions to see tailored food ideas.</p>";
     } else {
-      let html = "";
       recItems.forEach(item => {
-        html += `<button class="btn secondary" style="margin:4px" onclick="quickLog('${item.replace(/'/g, "\\'")}')">${item}</button>`;
+        const btn = document.createElement("button");
+        btn.className = "btn secondary";
+        btn.style.margin = "4px";
+        btn.textContent = item;
+        btn.addEventListener("click", () => quickLog(item));
+        rec.appendChild(btn);
       });
-      rec.innerHTML = html;
     }
+  }
+
+  const hint = $("meal-hint");
+  if (hint) {
+    hint.textContent = recItems.length
+      ? "Suggested for your conditions: " + recItems.slice(0, 5).join(", ")
+      : "Select conditions for personalized meal ideas.";
   }
 
   updateTodaySummary();
   updateCharts();
 
   const list = $("log-list");
+  if (!list) return;
   list.innerHTML = "";
   const recent = [...foodLogs].slice(-15).reverse();
   if (recent.length === 0) {
@@ -186,22 +219,26 @@ function renderTracker() {
       div.className = "log-item";
       div.innerHTML = `
         <div>
-          <div>${log.name}</div>
-          <div class="muted">${log.date} · ${log.calories} kcal · ${log.fiber}g fiber</div>
+          <div>${escapeHtml(log.name)}</div>
+          <div class="muted">${escapeHtml(log.date)} · ${log.calories} kcal · ${log.fiber}g fiber</div>
         </div>
-        <button class="btn secondary" onclick="deleteLog('${log.id}')">✕</button>
       `;
+      const del = document.createElement("button");
+      del.className = "btn secondary";
+      del.textContent = "✕";
+      del.addEventListener("click", () => deleteLog(log.id));
+      div.appendChild(del);
       list.appendChild(div);
     });
   }
 }
 
 function quickLog(name) {
-  const lower = name.toLowerCase();
+  const lower = String(name).toLowerCase();
   const match = FOODS.find(f => f.name.toLowerCase().includes(lower) || lower.includes(f.name.toLowerCase().split(" ")[0]));
-  const date = $("log-date").value || new Date().toISOString().slice(0, 10);
+  const date = $("log-date")?.value || new Date().toISOString().slice(0, 10);
   const entry = {
-    id: Date.now().toString(),
+    id: crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2),
     date,
     name: match ? match.name : name,
     calories: match ? match.calories : 100,
@@ -218,9 +255,9 @@ function quickLog(name) {
 function updateTodaySummary() {
   const today = new Date().toISOString().slice(0, 10);
   const todayLogs = foodLogs.filter(l => l.date === today);
-  const cal = todayLogs.reduce((s, l) => s + l.calories, 0);
-  const fib = todayLogs.reduce((s, l) => s + l.fiber, 0);
-  const pro = todayLogs.reduce((s, l) => s + l.protein, 0);
+  const cal = todayLogs.reduce((s, l) => s + (Number(l.calories) || 0), 0);
+  const fib = todayLogs.reduce((s, l) => s + (Number(l.fiber) || 0), 0);
+  const pro = todayLogs.reduce((s, l) => s + (Number(l.protein) || 0), 0);
 
   const fiberGoal = 30;
   const proteinGoal = 80;
@@ -256,7 +293,7 @@ function updateTodaySummary() {
     if (todayLogs.length === 0) tips.push("Nothing logged yet today.");
     else tips.push(`${todayLogs.length} item${todayLogs.length > 1 ? "s" : ""} logged.`);
     if (selectedConditions.includes("htn") || selectedConditions.includes("cad")) tips.push("Keep sodium modest and favor potassium-rich plants.");
-    bullets.innerHTML = tips.map(t => `<li>${t}</li>`).join("");
+    bullets.innerHTML = tips.map(t => `<li>${escapeHtml(t)}</li>`).join("");
   }
 }
 
@@ -265,17 +302,18 @@ function addFoodLog(e) {
   const idx = parseInt($("food-select").value, 10);
   const qty = parseFloat($("food-qty").value) || 1;
   const date = $("log-date").value || new Date().toISOString().slice(0, 10);
-  if (isNaN(idx) || idx < 0) return;
+  if (isNaN(idx) || idx < 0 || idx >= FOODS.length) return;
   const base = FOODS[idx];
+  if (!base) return;
   const entry = {
-    id: Date.now().toString(),
+    id: crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2),
     date,
     name: base.name,
-    calories: Math.round(base.calories * qty),
-    fiber: +(base.fiber * qty).toFixed(1),
-    protein: +(base.protein * qty).toFixed(1),
-    carbs: +(base.carbs * qty).toFixed(1),
-    key: base.key
+    calories: Math.round((base.calories || 0) * qty),
+    fiber: +((base.fiber || 0) * qty).toFixed(1),
+    protein: +((base.protein || 0) * qty).toFixed(1),
+    carbs: +((base.carbs || 0) * qty).toFixed(1),
+    key: base.key || ""
   };
   foodLogs.push(entry);
   save();
@@ -294,8 +332,8 @@ function updateCharts() {
   const byDate = {};
   foodLogs.forEach(l => {
     if (!byDate[l.date]) byDate[l.date] = { cal: 0, fiber: 0 };
-    byDate[l.date].cal += l.calories;
-    byDate[l.date].fiber += l.fiber;
+    byDate[l.date].cal += Number(l.calories) || 0;
+    byDate[l.date].fiber += Number(l.fiber) || 0;
   });
   const dates = Object.keys(byDate).sort().slice(-14);
   const calData = dates.map(d => byDate[d].cal);
@@ -303,7 +341,11 @@ function updateCharts() {
 
   const ctx1 = $("chart-calories");
   const ctx2 = $("chart-fiber");
-  if (!ctx1 || !ctx2 || typeof Chart === "undefined") return;
+  if (!ctx1 || !ctx2) return;
+  if (typeof Chart === "undefined") {
+    ctx1.parentElement.innerHTML = "<p class='muted'>Charts unavailable (Chart.js failed to load).</p>";
+    return;
+  }
 
   if (charts.cal) charts.cal.destroy();
   if (charts.fiber) charts.fiber.destroy();
@@ -332,8 +374,6 @@ function updateCharts() {
 }
 
 function renderBlood() {
-  const form = $("blood-form");
-  if (!form) return;
   const markerSelect = $("blood-marker");
   if (markerSelect && markerSelect.options.length <= 1) {
     Object.keys(BLOOD_MARKERS).forEach(m => {
@@ -345,26 +385,42 @@ function renderBlood() {
   }
 
   const list = $("blood-list");
+  if (!list) return;
   list.innerHTML = "";
   if (bloodTests.length === 0) {
     list.innerHTML = "<p class='muted'>No blood test results logged yet.</p>";
   } else {
+    const byMarker = {};
+    bloodTests.forEach(t => {
+      if (!byMarker[t.marker]) byMarker[t.marker] = [];
+      byMarker[t.marker].push(t);
+    });
+    Object.values(byMarker).forEach(arr => arr.sort((a, b) => new Date(a.date) - new Date(b.date)));
+
     const sorted = [...bloodTests].sort((a, b) => new Date(b.date) - new Date(a.date));
-    sorted.forEach((t) => {
+    sorted.forEach(t => {
       const meta = BLOOD_MARKERS[t.marker] || {};
-      const prev = sorted.find((p, idx) => idx > sorted.indexOf(t) && p.marker === t.marker);
+      const series = byMarker[t.marker] || [];
+      const idx = series.findIndex(x => x.id === t.id);
       let change = "";
-      if (prev) {
-        const diff = (parseFloat(t.value) - parseFloat(prev.value)).toFixed(1);
+      if (idx > 0) {
+        const prev = series[idx - 1];
+        const diff = (Number(t.value) - Number(prev.value)).toFixed(1);
         change = ` (Δ ${diff > 0 ? "+" : ""}${diff} from ${prev.date})`;
       }
       const div = document.createElement("div");
       div.className = "card";
       div.innerHTML = `
-        <strong>${t.marker}</strong>: ${t.value} ${meta.unit || ""} on ${t.date}${change}<br>
-        <span class="muted">${meta.note || ""} ${meta.optimal ? "Optimal: " + meta.optimal : ""} ${meta.high ? "High: " + meta.high : ""}</span>
-        <button class="btn secondary" style="margin-top:8px;font-size:0.8rem" onclick="deleteBlood(${bloodTests.indexOf(t)})">Remove</button>
+        <strong>${escapeHtml(t.marker)}</strong>: ${escapeHtml(t.value)} ${escapeHtml(meta.unit || "")} on ${escapeHtml(t.date)}${escapeHtml(change)}<br>
+        <span class="muted">${escapeHtml(meta.note || "")} ${meta.optimal ? "Optimal: " + escapeHtml(meta.optimal) : ""} ${meta.high ? "High: " + escapeHtml(meta.high) : ""}</span>
       `;
+      const del = document.createElement("button");
+      del.className = "btn secondary";
+      del.style.marginTop = "8px";
+      del.style.fontSize = "0.8rem";
+      del.textContent = "Remove";
+      del.addEventListener("click", () => deleteBlood(t.id));
+      div.appendChild(del);
       list.appendChild(div);
     });
   }
@@ -374,10 +430,10 @@ function renderBlood() {
     const set = new Set();
     selectedConditions.forEach(id => {
       const c = CONDITIONS.find(x => x.id === id);
-      if (c) c.bloodMarkers.forEach(m => set.add(m));
+      if (c) (c.bloodMarkers || []).forEach(m => set.add(m));
     });
     suggested.innerHTML = set.size
-      ? `<p>Labs often discussed for your conditions: <strong>${[...set].join(", ")}</strong>. Confirm with your clinician.</p>`
+      ? `<p>Labs often discussed for your conditions: <strong>${escapeHtml([...set].join(", "))}</strong>. Confirm with your clinician.</p>`
       : "<p class='muted'>Select conditions to see commonly related labs.</p>";
   }
 
@@ -391,12 +447,12 @@ function renderBlood() {
         const key = item.test + item.frequency;
         if (seen.has(key)) return;
         seen.add(key);
-        html += `<li><strong>${item.test}</strong>: ${item.frequency}. ${item.note || ""}</li>`;
+        html += `<li><strong>${escapeHtml(item.test)}</strong>: ${escapeHtml(item.frequency)}. ${escapeHtml(item.note || "")}</li>`;
       });
     });
     if (seen.size === 0) {
       (TEST_SCHEDULE.default || []).forEach(item => {
-        html += `<li><strong>${item.test}</strong>: ${item.frequency}. ${item.note || ""}</li>`;
+        html += `<li><strong>${escapeHtml(item.test)}</strong>: ${escapeHtml(item.frequency)}. ${escapeHtml(item.note || "")}</li>`;
       });
     }
     html += "</ul>";
@@ -409,18 +465,24 @@ function addBloodTest(e) {
   const marker = $("blood-marker").value;
   const value = $("blood-value").value.trim();
   const date = $("blood-date").value || new Date().toISOString().slice(0, 10);
-  if (!marker || !value || isNaN(parseFloat(value))) {
+  const num = parseFloat(value);
+  if (!marker || !value || isNaN(num)) {
     alert("Please select a marker and enter a numeric value.");
     return;
   }
-  bloodTests.push({ marker, value: parseFloat(value), date });
+  bloodTests.push({
+    id: crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2),
+    marker,
+    value: num,
+    date
+  });
   save();
   $("blood-form").reset();
   renderBlood();
 }
 
-function deleteBlood(index) {
-  bloodTests.splice(index, 1);
+function deleteBlood(id) {
+  bloodTests = bloodTests.filter(t => t.id !== id);
   save();
   renderBlood();
 }
@@ -430,9 +492,9 @@ function renderHome() {
   if (!el) return;
   const today = new Date().toISOString().slice(0, 10);
   const todayLogs = foodLogs.filter(l => l.date === today);
-  const cal = todayLogs.reduce((s, l) => s + l.calories, 0);
-  const fib = todayLogs.reduce((s, l) => s + l.fiber, 0);
-  const pro = todayLogs.reduce((s, l) => s + l.protein, 0);
+  const cal = todayLogs.reduce((s, l) => s + (Number(l.calories) || 0), 0);
+  const fib = todayLogs.reduce((s, l) => s + (Number(l.fiber) || 0), 0);
+  const pro = todayLogs.reduce((s, l) => s + (Number(l.protein) || 0), 0);
   el.innerHTML = `
     <div class="stat-row">
       <div class="stat"><strong>${cal}</strong><span>kcal</span></div>
@@ -456,13 +518,12 @@ function renderShopping() {
   });
   ["extra virgin olive oil", "oats", "beans", "leafy greens", "berries", "nuts"].forEach(s => items.add(s));
 
-  let html = "<div class='warning-box'>Links open search results. Prices and availability vary.</div>";
-  html += "<div class='grid'>";
+  let html = "<div class='warning-box'>Links open search results. Prices and availability vary.</div><div class='grid'>";
   [...items].forEach(item => {
     const q = encodeURIComponent(item);
     html += `
       <div class="card">
-        <h4>${item}</h4>
+        <h4>${escapeHtml(item)}</h4>
         <a class="shopping-link" href="https://www.amazon.com/s?k=${q}" target="_blank" rel="noopener">Amazon</a>
         <a class="shopping-link" href="https://www.google.com/search?tbm=shop&q=${q}" target="_blank" rel="noopener">Google Shopping</a>
         <a class="shopping-link" href="https://www.walmart.com/search?q=${q}" target="_blank" rel="noopener">Walmart</a>
@@ -478,24 +539,24 @@ function renderRatios() {
   if (!out) return;
   let html = `
     <div class="card">
-      <h3>${PLATE_RATIOS.standard.name}</h3>
-      <p>${PLATE_RATIOS.standard.description}</p>
-      <p style="margin-top:8px;font-size:1.1rem;color:var(--accent)">${PLATE_RATIOS.standard.visual}</p>
-      <p class="muted" style="margin-top:8px">${PLATE_RATIOS.fiberGoal}</p>
-      <p class="muted">${PLATE_RATIOS.omegaNote}</p>
-      <p class="muted">${PLATE_RATIOS.sodiumNote}</p>
+      <h3>${escapeHtml(PLATE_RATIOS.standard.name)}</h3>
+      <p>${escapeHtml(PLATE_RATIOS.standard.description)}</p>
+      <p style="margin-top:8px;font-size:1.1rem;color:var(--accent)">${escapeHtml(PLATE_RATIOS.standard.visual)}</p>
+      <p class="muted" style="margin-top:8px">${escapeHtml(PLATE_RATIOS.fiberGoal)}</p>
+      <p class="muted">${escapeHtml(PLATE_RATIOS.omegaNote)}</p>
+      <p class="muted">${escapeHtml(PLATE_RATIOS.sodiumNote)}</p>
     </div>
     <h3 style="margin:16px 0 8px">Sample recipes</h3>
   `;
   RECIPES.forEach(r => {
-    const relevant = selectedConditions.length === 0 || r.conditions.some(c => selectedConditions.includes(c));
+    const relevant = selectedConditions.length === 0 || (r.conditions || []).some(c => selectedConditions.includes(c));
     if (!relevant && selectedConditions.length > 0) return;
     html += `
       <div class="card">
-        <h4>${r.name}</h4>
-        <p class="muted">${r.ratio}</p>
-        <p><strong>Ingredients:</strong> ${r.ingredients.join(", ")}</p>
-        <ol style="margin-left:18px;margin-top:6px">${r.steps.map(s => `<li>${s}</li>`).join("")}</ol>
+        <h4>${escapeHtml(r.name)}</h4>
+        <p class="muted">${escapeHtml(r.ratio)}</p>
+        <p><strong>Ingredients:</strong> ${escapeHtml((r.ingredients || []).join(", "))}</p>
+        <ol style="margin-left:18px;margin-top:6px">${(r.steps || []).map(s => `<li>${escapeHtml(s)}</li>`).join("")}</ol>
       </div>
     `;
   });
@@ -508,17 +569,28 @@ function renderProfile() {
   const name = profile.name || "Guest";
   el.innerHTML = `
     <div class="card">
-      <h3>${name}'s Nutrition Profile</h3>
+      <h3>${escapeHtml(name)}'s Nutrition Profile</h3>
       <p class="muted">All data stays in your browser (localStorage). Clearing browser data removes it.</p>
       <div class="stat-row" style="margin-top:16px">
         <div class="stat"><strong>${selectedConditions.length}</strong><span>conditions</span></div>
         <div class="stat"><strong>${bloodTests.length}</strong><span>labs</span></div>
         <div class="stat"><strong>${foodLogs.length}</strong><span>logs</span></div>
       </div>
-      <button class="btn secondary" style="margin-top:16px" onclick="exportData()">Export data (JSON)</button>
-      <button class="btn secondary" style="margin-top:8px" onclick="clearAll()">Clear all local data</button>
     </div>
   `;
+  const exp = document.createElement("button");
+  exp.className = "btn secondary";
+  exp.style.marginTop = "16px";
+  exp.textContent = "Export data (JSON)";
+  exp.addEventListener("click", exportData);
+  el.querySelector(".card").appendChild(exp);
+
+  const clr = document.createElement("button");
+  clr.className = "btn secondary";
+  clr.style.marginTop = "8px";
+  clr.textContent = "Clear all local data";
+  clr.addEventListener("click", clearAll);
+  el.querySelector(".card").appendChild(clr);
 }
 
 function exportData() {
@@ -528,6 +600,7 @@ function exportData() {
   a.href = URL.createObjectURL(blob);
   a.download = "food-as-medicine-profile.json";
   a.click();
+  URL.revokeObjectURL(a.href);
 }
 
 function clearAll() {
@@ -536,7 +609,7 @@ function clearAll() {
     bloodTests = [];
     foodLogs = [];
     profile = {};
-    localStorage.clear();
+    try { localStorage.clear(); } catch {}
     location.reload();
   }
 }
