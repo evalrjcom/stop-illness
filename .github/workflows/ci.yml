@@ -1,4 +1,5 @@
-# ci.yml — Food as Medicine v1.3.0
+# ci.yml — Food as Medicine (version-agnostic since v1.3.1: versioned files are found by glob, so a release
+# bump cannot leave CI pointing at a deleted file, and the consistency step fails on any stale version string).
 # Runs on every push and PR: JS syntax, knowledge-base integrity, version consistency, and the full
 # offline headless-browser suite. A failure blocks merging (enable "Require status checks" on main).
 name: CI
@@ -31,21 +32,45 @@ jobs:
         run: |
           set -e
           for f in js/*.js tools/*.js; do node --check "$f"; done
-          node -e "import('./proxy/usda-proxy-worker.v1.3.0.js')"
+          for f in proxy/*.js; do node -e "import('./$f')"; done
 
-      - name: Knowledge-base integrity
-        run: node tools/check_data.v1.3.0.js
-
-      - name: Version consistency (all asset references point at files that exist)
+      - name: USDA proxy unit tests
         run: |
           set -e
-          for ref in $(grep -oE '(js|css)/[A-Za-z0-9_./-]+\.(js|css)' index.html); do
-            test -f "$ref" || { echo "index.html references missing $ref"; exit 1; }
-          done
+          for f in tests/proxy.v*.test.mjs; do node "$f"; done
+
+      - name: Knowledge-base integrity
+        run: |
+          set -e
+          for f in tools/check_data.v*.js; do node "$f"; done
+
+      - name: Version consistency (every versioned file, reference and label agrees)
+        run: |
+          set -e
+          fail() { echo "::error::$1"; exit 1; }
+          test "$(ls js/app.v*.js | wc -l)" = 1 || fail "expected exactly one js/app.v*.js"
           v=$(grep -oE 'APP_VERSION = "[0-9.]+"' js/app.v*.js | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
-          grep -q "Food as Medicine v$v</title>" index.html || { echo "title not v$v"; exit 1; }
-          grep -q "^# Food as Medicine Companion v$v" README.md || { echo "README heading not v$v"; exit 1; }
-          grep -q "DATA_VERSION = \"$v\"" js/data.v$v.js || { echo "DATA_VERSION not $v"; exit 1; }
+          # every versioned deliverable carries the same version in its filename
+          for f in js/app js/data css/style tools/check_data proxy/usda-proxy-worker tests/e2e tests/proxy; do
+            ls $f.v$v.* >/dev/null 2>&1 || fail "$f is not at v$v"
+            test "$(ls $f.v*.* | wc -l)" = 1 || fail "stale copies of $f: $(ls $f.v*.*)"
+          done
+          # every versioned filename mentioned anywhere (HTML, README, CI, code comments) exists
+          for ref in $(grep -rhoE '[A-Za-z_-]+/[A-Za-z0-9_-]+\.v[0-9]+\.[0-9]+\.[0-9]+(\.test)?\.(js|css|py|mjs)' --exclude-dir=.git . | sort -u); do
+            case "$ref" in */vendor/*) continue;; esac
+            test -f "$ref" || fail "reference to missing file $ref"
+          done
+          # each file's own header names itself
+          for f in js/app.v$v.js js/data.v$v.js css/style.v$v.css tools/check_data.v$v.js proxy/usda-proxy-worker.v$v.js tests/e2e.v$v.py tests/proxy.v$v.test.mjs; do
+            head -3 "$f" | grep -q "$(basename "$f")" || fail "$f header does not name $(basename "$f")"
+          done
+          grep -q "Food as Medicine v$v</title>" index.html || fail "title not v$v"
+          grep -q "advice · v$v" index.html || fail "footer not v$v"
+          grep -q "\"Food as Medicine v$v\"" manifest.webmanifest || fail "manifest name not v$v"
+          grep -q "^# Food as Medicine Companion v$v" README.md || fail "README heading not v$v"
+          grep -q "^### v$v " README.md || fail "README changelog has no v$v entry"
+          grep -q "DATA_VERSION = \"$v\"" js/data.v$v.js || fail "DATA_VERSION not $v"
+          echo "all version references at v$v"
 
       - uses: actions/setup-python@v5
         with:
@@ -61,7 +86,9 @@ jobs:
       - name: End-to-end browser tests
         env:
           REPORT_PDF: ${{ runner.temp }}/doctor-summary.pdf
-        run: python tests/e2e.v1.3.0.py
+        run: |
+          set -e
+          for f in tests/e2e.v*.py; do python "$f"; done
 
       - name: Upload doctor-summary PDF
         if: always()

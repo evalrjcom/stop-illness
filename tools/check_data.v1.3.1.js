@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// check_data.v1.3.0.js — referential-integrity checks for js/data.v1.3.0.js
-// Usage: node tools/check_data.v1.3.0.js   (exit code 1 on any error; suitable for CI)
+// check_data.v1.3.1.js — referential-integrity checks for js/data.v1.3.1.js
+// Usage: node tools/check_data.v1.3.1.js   (exit code 1 on any error; suitable for CI)
 "use strict";
 const path = require("path");
-const d = require(path.join(__dirname, "..", "js", "data.v1.3.0.js"));
+const d = require(path.join(__dirname, "..", "js", "data.v1.3.1.js"));
 
 const errors = [];
 const warn = [];
@@ -64,6 +64,25 @@ d.MEDICATIONS.forEach((m) => {
 });
 Object.entries(d.BLOOD_MARKERS).forEach(([k, v]) => {
   if (v.band && !(Array.isArray(v.band) && v.band.length === 2 && v.band[0] < v.band[1])) errors.push(`BLOOD_MARKERS ${k}: bad band`);
+});
+// [NEW v1.3.1] keyword hygiene + whole-word matcher regression cases (false alarms erode trust in safety warnings)
+Object.entries(d.FOOD_FLAG_KEYWORDS).forEach(([flag, list]) => list.forEach((k) => {
+  if (k !== k.toLowerCase() || k !== k.trim()) errors.push(`FOOD_FLAG_KEYWORDS ${flag}: "${k}" must be lowercase/trimmed`);
+}));
+Object.entries(d.FOOD_FLAG_EXCLUDE).forEach(([flag, list]) => {
+  if (!d.FOOD_FLAG_KEYWORDS[flag]) errors.push(`FOOD_FLAG_EXCLUDE: unknown flag "${flag}"`);
+  list.forEach((p) => { if (p !== p.toLowerCase()) errors.push(`FOOD_FLAG_EXCLUDE ${flag}: "${p}" must be lowercase`); });
+});
+const FLAG_CASES = [
+  ["Extra virgin olive oil", []], ["Ginger tea", []], ["Original oatmeal", []], ["Chicken drumsticks", []], ["Apple crumble", []],
+  ["Root beer", []], ["Orchard fruit mix", []], ["Tomatoes, no salt added", []], ["Decaf coffee", []], ["Red wine vinegar", []],
+  ["Gin and tonic", ["alcohol"]], ["Red wine", ["alcohol"]], ["Craft beers", ["alcohol"]], ["Sardines in oil", ["calcium"]],
+  ["Baby spinach", ["vitK"]], ["Brussels sprouts", ["vitK"]], ["Pink grapefruit juice", ["grapefruit"]], ["NoSalt salt alternative", ["saltsub"]],
+  ["Iced latte", ["caffeine"]], ["Pepperoni pizza", ["tyramine"]], ["Miso soup", ["soy", "tyramine"]]
+];
+FLAG_CASES.forEach(([name, want]) => {
+  const got = d.foodKeywordFlags(name).sort().join(",");
+  if (got !== want.slice().sort().join(",")) errors.push(`foodKeywordFlags("${name}") = [${got}], expected [${want}]`);
 });
 // BP categories must classify every integer reading exactly into at least one category, first match wins
 for (let sys = 70; sys <= 250; sys += 1) for (let dia = 40; dia <= 150; dia += 1) {
