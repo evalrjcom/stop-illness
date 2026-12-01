@@ -1,4 +1,9 @@
-// Food as Medicine Companion - Knowledge Base - data.v1.3.0.js
+// Food as Medicine Companion - Knowledge Base - data.v1.3.1.js
+// v1.3.1 CHANGES (audit):
+//  - [FIX][SAFETY] FOOD_FLAG_KEYWORDS are now matched as whole words by the app (was substring), so
+//          "gin" no longer fires on ginger/virgin/original and "rum" no longer fires on drumstick/crumble.
+//  - [NEW] FOOD_FLAG_EXCLUDE: phrases removed before matching (root beer, wine vinegar, no salt added, decaf coffee…).
+//  - [NEW] "nosalt" spelling of the NoSalt brand for the salt-substitute flag.
 // v1.3.0 CHANGES:
 //  - [NEW] FOODS carry sodium (mg), potassium (mg) and saturated fat (g) from USDA FoodData Central,
 //          plus `flags` used by the medicine–food checker (vitK, potassium, grapefruit, calcium, soy, caffeine).
@@ -14,7 +19,7 @@
 // v1.1.0 CHANGES (audit):
 //  - [FIX] SUPERFOODS_LI and EASY_MEALS referenced 12 condition ids (obesity, lipids, prediabetes, pcos,
 //          oa, masld, depression, osteo, constipation, flu_cold, anemia, gout) that did not exist in
-//          CONDITIONS. All 12 are now defined, so every reference resolves (checked by tools/check_data.v1.3.0.js).
+//          CONDITIONS. All 12 are now defined, so every reference resolves (checked by tools/check_data.v1.3.1.js).
 //  - [FIX] "Blood pressure" was listed as a blood marker with no unit/range; split into Systolic/Diastolic BP.
 //  - [FIX] BLOOD_MARKERS only defined 2 of the ~20 markers referenced by conditions -> no units/ranges shown.
 //  - [FIX] FOODS had 3 items, so the food logger was nearly unusable; expanded to 34 with USDA-based values
@@ -22,7 +27,7 @@
 //  - [FIX] TEST_SCHEDULE only had a generic lipid entry; now keyed by condition with typical guideline intervals.
 //  - [NEW] DATA_VERSION, FIBER_GOAL constants; all tables frozen to prevent accidental runtime mutation.
 
-const DATA_VERSION = "1.3.0";
+const DATA_VERSION = "1.3.1";
 
 const CONDITIONS = [
   {
@@ -481,17 +486,44 @@ const NUTRIENT_GOALS = {
 const POTASSIUM_FLAG_MG = 400; // per serving; flags "potassium" for ACE/ARB/K-sparing users
 
 // Keyword flags for foods without curated data (custom meals, Open Food Facts results).
+// [FIX v1.3.1] Matched as whole words (optional plural "s"/"es"); keep entries lowercase.
 const FOOD_FLAG_KEYWORDS = {
   vitK: ["kale", "spinach", "collard", "swiss chard", "chard", "turnip greens", "mustard greens", "broccoli", "brussels sprout", "parsley", "natto", "lettuce"],
   grapefruit: ["grapefruit", "pomelo", "seville orange", "tangelo"],
   calcium: ["milk", "yogurt", "yoghurt", "cheese", "kefir", "calcium", "sardine", "fortified"],
   soy: ["soy", "tofu", "edamame", "tempeh", "miso"],
   caffeine: ["coffee", "espresso", "latte", "cappuccino", "energy drink"],
-  saltsub: ["salt substitute", "nusalt", "nu-salt", "lite salt", "potassium chloride", "no salt"],
+  saltsub: ["salt substitute", "nusalt", "nu-salt", "lite salt", "potassium chloride", "no salt", "nosalt"],
   tyramine: ["aged cheese", "parmesan", "cheddar", "blue cheese", "salami", "pepperoni", "soy sauce", "miso", "sauerkraut", "kimchi", "tap beer", "draft beer", "fava", "broad bean", "marmite", "vegemite"],
   alcohol: ["beer", "wine", "vodka", "whiskey", "whisky", "rum", "gin", "tequila", "cocktail", "liquor"],
   iron: ["iron supplement", "ferrous", "fortified cereal"]
 };
+
+// [NEW v1.3.1] Phrases removed from a food name before keyword matching, so these are not flagged.
+const FOOD_FLAG_EXCLUDE = {
+  alcohol: ["root beer", "ginger beer", "birch beer", "wine vinegar", "non-alcoholic beer", "non-alcoholic wine", "alcohol-free beer",
+            "alcohol-free wine", "alcohol free beer", "alcohol free wine", "dealcoholized wine"],
+  saltsub: ["no salt added", "no-salt-added", "no added salt"],
+  caffeine: ["decaf coffee", "decaffeinated coffee", "decaf espresso", "decaf latte", "decaf cappuccino"]
+};
+
+// [NEW v1.3.1] Whole-word keyword matcher, compiled once (O(flags) regex tests per name instead of
+// O(keywords) substring scans). Lives beside the tables so tools/check_data tests the exact code the app runs.
+// "gin" matches "gin & tonic" but not "ginger"/"virgin"/"original"; "sardine" also matches "sardines".
+const foodKeywordFlags = (function () {
+  function esc(k) { return k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+  var compiled = Object.keys(FOOD_FLAG_KEYWORDS).map(function (flag) {
+    return { flag: flag, re: new RegExp("(?:^|[^a-z0-9])(?:" + FOOD_FLAG_KEYWORDS[flag].map(esc).join("|") + ")(?:e?s)?(?![a-z0-9])") };
+  });
+  return function (name) {
+    var lower = " " + String(name || "").toLowerCase().replace(/\s+/g, " ") + " ";
+    return compiled.filter(function (c) {
+      var text = lower;
+      (FOOD_FLAG_EXCLUDE[c.flag] || []).forEach(function (p) { text = text.split(p).join(" "); });
+      return c.re.test(text);
+    }).map(function (c) { return c.flag; });
+  };
+})();
 
 // [NEW v1.3.0] Medicine–food interactions. `flags` trigger a warning when a flagged food is logged or
 // planned. Educational summary of FDA labelling and standard references — not a substitute for a pharmacist.
@@ -546,9 +578,9 @@ const BP_SEVERE = { systolic: 180, diastolic: 120 };
   }
   objs.forEach(freeze);
 })([CONDITIONS, BLOOD_MARKERS, FOODS, RECIPES, FIBER_GOAL, PLATE_RATIOS, TEST_SCHEDULE, SUPERFOODS_LI, INFLAMMATION, EASY_MEALS,
-    NUTRIENT_GOALS, FOOD_FLAG_KEYWORDS, MEDICATIONS, FLAG_LABELS, BP_CATEGORIES, BP_SEVERE]);
+    NUTRIENT_GOALS, FOOD_FLAG_KEYWORDS, FOOD_FLAG_EXCLUDE, MEDICATIONS, FLAG_LABELS, BP_CATEGORIES, BP_SEVERE]);
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { DATA_VERSION, CONDITIONS, BLOOD_MARKERS, FOODS, RECIPES, FIBER_GOAL, PLATE_RATIOS, TEST_SCHEDULE, INFLAMMATION, EASY_MEALS, SUPERFOODS_LI,
-    NUTRIENT_GOALS, POTASSIUM_FLAG_MG, FOOD_FLAG_KEYWORDS, MEDICATIONS, FLAG_LABELS, BP_CATEGORIES, BP_SEVERE };
+    NUTRIENT_GOALS, POTASSIUM_FLAG_MG, FOOD_FLAG_KEYWORDS, FOOD_FLAG_EXCLUDE, foodKeywordFlags, MEDICATIONS, FLAG_LABELS, BP_CATEGORIES, BP_SEVERE };
 }

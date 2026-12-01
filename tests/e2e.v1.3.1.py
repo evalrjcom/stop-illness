@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""e2e.v1.3.0.py — headless Chromium end-to-end tests for Food as Medicine v1.3.0.
+"""e2e.v1.3.1.py — headless Chromium end-to-end tests for Food as Medicine v1.3.1.
 
 Runs fully offline: Open Food Facts, the USDA proxy, the camera and BarcodeDetector are mocked.
 Usage:  pip install playwright && python -m playwright install --with-deps chromium
-        python tests/e2e.v1.3.0.py            (exit code 1 on any failure)
+        python tests/e2e.v1.3.1.py            (exit code 1 on any failure)
 """
 import datetime, http.server, json, os, re, socketserver, sys, threading
 from functools import partial
@@ -45,10 +45,17 @@ OFF_PRODUCT = {"status": 1, "product": {"code": "5000112548167", "product_name":
 USDA = {"foods": [{"description": "Spinach, raw", "foodNutrients": [{"nutrientNumber": "208", "value": 23}, {"nutrientNumber": "307", "value": 79},
                                                                   {"nutrientNumber": "306", "value": 558}, {"nutrientNumber": "291", "value": 2.2}]}]}
 
+# v1.3.1: the 2nd frame is a misread (bad check digit) that must be ignored; getUserMedia is slowed to 300 ms and
+# every stream is recorded so tests can prove no camera track is left running.
 FAKE_DETECTOR = """
 window.BarcodeDetector = class { constructor(){ this.n = 0; }
   static getSupportedFormats(){ return Promise.resolve(['ean_13','qr_code']); }
-  detect(){ this.n++; return Promise.resolve(this.n > 2 ? [{rawValue:'5000112548167'}] : []); } };
+  detect(){ this.n++; return Promise.resolve(this.n === 2 ? [{rawValue:'5000112548168', format:'ean_13'}]
+                                              : this.n > 2 ? [{rawValue:'5000112548167', format:'ean_13'}] : []); } };
+window.__streams = [];
+(() => { const md = navigator.mediaDevices, orig = md.getUserMedia.bind(md);
+  md.getUserMedia = (c) => new Promise(r => setTimeout(r, 300)).then(() => orig(c)).then(s => { window.__streams.push(s); return s; }); })();
+window.__live = () => window.__streams.filter(s => s.getTracks().some(t => t.readyState === 'live')).length;
 """
 
 
@@ -58,6 +65,7 @@ def main():
         b = p.chromium.launch(args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
         ctx = b.new_context(timezone_id="America/Los_Angeles", viewport={"width": 400, "height": 860}, permissions=["camera"])
         external = []
+        held = []  # v1.3.1: requests deliberately held open to test stale-response handling
 
         def route_all(r):
             u = r.request.url
@@ -67,11 +75,13 @@ def main():
             if "openfoodfacts.org/cgi/search.pl" in u:
                 if "busy" in u:
                     return r.fulfill(status=503, body="")
+                if "slowsoup" in u:
+                    return held.append(r)
                 return r.fulfill(status=200, json=OFF_SEARCH, headers={"access-control-allow-origin": "*"})
             if "openfoodfacts.org/api/v2/product/5000112548167" in u:
                 return r.fulfill(status=200, json=OFF_PRODUCT, headers={"access-control-allow-origin": "*"})
-            if "openfoodfacts.org/api/v2/product/" in u:
-                return r.fulfill(status=200, json={"status": 0}, headers={"access-control-allow-origin": "*"})
+            if "openfoodfacts.org/api/v2/product/" in u:  # real OFF v2 behaviour: HTTP 404 for an unknown barcode
+                return r.fulfill(status=404, json={"status": 0, "status_verbose": "product not found"}, headers={"access-control-allow-origin": "*"})
             if "usda-proxy.test.workers.dev/search" in u:
                 return r.fulfill(status=200, json=USDA, headers={"access-control-allow-origin": "*"})
             return r.abort()
@@ -80,7 +90,7 @@ def main():
         page.clock.install(time=datetime.datetime(2026, 12, 1, 7, 30, tzinfo=datetime.timezone.utc))  # 23:30 Nov 30 in LA
         errs = []
         page.on("pageerror", lambda e: errs.append("pageerror: " + str(e)))
-        page.on("console", lambda m: m.type == "error" and "status of 503" not in m.text and errs.append("console: " + m.text))
+        page.on("console", lambda m: m.type == "error" and "status of 503" not in m.text and "status of 404" not in m.text and errs.append("console: " + m.text))
         page.add_init_script("window.__csp=[];document.addEventListener('securitypolicyviolation',e=>window.__csp.push(e.violatedDirective+' '+e.blockedURI));"
                              "window.print=()=>{window.__printed=(window.__printed||0)+1};" + FAKE_DETECTOR)
         page.goto(B)
@@ -156,6 +166,7 @@ def main():
         page.wait_for_selector("#search-results .result-item", timeout=8000)
         check("Grapefruit" in page.inner_text("#search-results") and page.locator("#scanner.hidden").count() == 1, "scan → product lookup, scanner closed")
         check(page.evaluate("document.getElementById('scanner-video').srcObject") is None, "camera stream released after scan")
+        check(not any("5000112548168" in u for u in external), "misread barcode (bad check digit) ignored, not looked up")
         check(page.locator("#search-results .warn-icon").count() == 1, "grapefruit flagged for statin user")
         check(page.input_value("#res-g-0") == "100", "no serving size → defaults to 100 g")
         page.click("[data-add-result='0']")
@@ -174,6 +185,46 @@ def main():
         page.click("#search-form button[type=submit]")
         page.wait_for_selector("#search-results .result-item")
         check("Spinach, raw" in page.inner_text("#search-results") and "USDA" in page.inner_text("#search-results"), "USDA search via proxy")
+
+        # --- v1.3.1 regressions: stale responses, camera races, whole-word flags, potassium ---
+        page.select_option("#search-source", "off")
+        page.fill("#search-q", "slowsoup")
+        page.click("#search-form button[type=submit]")
+        for _ in range(200):
+            if held:
+                break
+            page.wait_for_timeout(50)
+        page.fill("#search-q", "5000112548167")
+        page.click("#search-form button[type=submit]")          # cache hit: renders immediately
+        page.locator("#search-results", has_text="Grapefruit").wait_for()
+        held.pop().fulfill(status=200, json=OFF_SEARCH, headers={"access-control-allow-origin": "*"})
+        page.wait_for_timeout(300)
+        check("Grapefruit" in page.inner_text("#search-results") and "Lentil" not in page.inner_text("#search-results"),
+              "slow older search cannot overwrite a newer barcode result")
+        page.evaluate("window.__streams.length=0; document.getElementById('search-results').innerHTML=''")
+        page.dblclick("#scan-btn")
+        page.wait_for_selector("#search-results .result-item", timeout=8000)  # new scan finished (results were cleared)
+        page.wait_for_timeout(200)
+        check(page.evaluate("window.__streams.length") == 1 and page.evaluate("window.__live()") == 0, "double-tap Scan opens one camera stream, released after scan")
+        page.click("#scan-btn")
+        page.click("nav button[data-view=home]")                # leave while the permission prompt is pending
+        page.wait_for_timeout(700)
+        check(page.evaluate("window.__live()") == 0, "leaving the screen during the camera prompt leaves no live camera")
+        page.goto(B + "#tracker")
+        for name, warns in (("Extra virgin olive oil", False), ("Ginger tea", False), ("Original granola", False), ("Gin and tonic", True)):
+            page.fill("#meal-name", name); page.click("#meal-form button")
+            st = page.inner_text("#status")
+            check(("⚠" in st) == warns, "metformin user: '%s' %s" % (name, "warns (alcohol)" if warns else "no false alcohol warning"))
+        page.goto(B + "#profile")
+        page.check("#med-list input[data-med=acearb]")
+        page.goto(B + "#tracker")
+        txt = page.inner_text("#today-progress")
+        check("Potassium (ask your clinician)" in txt and page.locator(".progress-fill.neutral").count() == 1, "ACE/ARB: potassium shown neutral, not as a goal")
+        idx = page.evaluate("FOODS.findIndex(f=>f.name.startsWith('Black beans'))")
+        page.select_option("#food-select", str(idx)); page.fill("#food-qty", "2")
+        page.click("#tracker-form button[type=submit]")
+        check("potassium" in page.inner_text("#status").lower() and "ACE" in page.inner_text("#status"), "potassium flag counts servings (2 × 305 mg ≥ 400 mg)")
+        page.fill("#food-qty", "1")
 
         # --- labs: trend chart with band; med-related labs ---
         page.goto(B + "#blood")
@@ -234,7 +285,7 @@ def main():
         with page.expect_download() as dl:
             page.click("#export-btn")
         data = json.load(open(dl.value.path()))
-        check(data["version"] == "1.3.0" and len(data["bp"]) == 7 and data["meds"] and data["plan"], "export includes BP, medicines, plan")
+        check(data["version"] == "1.3.1" and len(data["bp"]) == 7 and data["meds"] and data["plan"], "export includes BP, medicines, plan")
         old = {"app": "food-as-medicine", "version": "1.1.0", "conditions": ["t2d"], "logs": [{"name": "Old", "date": "2026-11-01", "calories": 5}], "blood": [], "profile": {}}
         open("/tmp/old.json", "w").write(json.dumps(old))
         page.once("dialog", lambda d: d.accept())
@@ -251,6 +302,25 @@ def main():
         check(page.evaluate("JSON.parse(localStorage.fam_plan).days.length") == 7, "corrupt v1.3 storage sanitised; plan regenerated")
         check(page.evaluate("window.__csp") == [], "no CSP violations: %s" % page.evaluate("window.__csp"))
         check(not errs, "no console/page errors: %s" % errs[:3])
+
+        # --- v1.3.1: newest entries visible with >20 on one day; profile flush; midnight rollover; clear ---
+        page.evaluate("localStorage.fam_logs=JSON.stringify(Array.from({length:25},(_, i)=>({name:'Item '+(i+1),date:'2026-11-30',calories:1})))")
+        page.goto(B + "#tracker"); page.reload(); page.wait_for_load_state("networkidle")
+        check(page.locator("#log-list .log-item").first.inner_text().startswith("Item 25"), "log list shows newest first (25 same-day entries)")
+        page.goto(B + "#profile")
+        page.fill("#profile-name", "Pat")
+        check(page.evaluate("dispatchEvent(new Event('pagehide')), JSON.parse(localStorage.fam_profile).name") == "Pat", "profile edit flushed on pagehide (no 300 ms loss)")
+        page.goto(B + "#tracker")
+        page.clock.fast_forward("01:00:00")
+        page.evaluate("dispatchEvent(new Event('focus'))")
+        check(page.input_value("#log-date") == "2026-12-01" and "Dec 1" in page.inner_text("#today-label"), "app open past midnight rolls 'today' forward")
+        page.goto(B + "#profile")
+        page.fill("#profile-name", "Resurrected")
+        page.once("dialog", lambda d: d.accept())
+        page.click("#clear-btn")
+        page.wait_for_timeout(600)
+        check(page.evaluate("localStorage.fam_profile") is None, "delete-all is not undone by a pending profile save")
+        check(not errs, "no console/page errors after v1.3.1 checks: %s" % errs[:3])
 
         # --- dark theme + live flip ---
         ctx2 = b.new_context(color_scheme="dark")

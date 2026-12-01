@@ -1,4 +1,4 @@
-# Food as Medicine Companion v1.3.0
+# Food as Medicine Companion v1.3.1
 
 Static educational web app for exploring evidence-informed food strategies related to common conditions, tracking blood markers, logging nutrition, viewing plate ratios/recipes, and generating shopping links.
 
@@ -13,7 +13,7 @@ Static educational web app for exploring evidence-informed food strategies relat
 - Shopping search links (Amazon, Google Shopping, Walmart)
 - All data stored locally in the browser (localStorage), with JSON backup export/import and delete-all
 - Mobile-app ready: light and dark themes follow the phone's system setting (all text WCAG AA), themed status bar, notch-safe layout, 44px touch targets, and Add to Home Screen support (manifest + icons)
-- Food search (Open Food Facts) and barcode scanning; optional USDA FoodData Central search through your own key-holding proxy (`proxy/usda-proxy-worker.v1.3.0.js`)
+- Food search (Open Food Facts) and barcode scanning; optional USDA FoodData Central search through your own key-holding proxy (`proxy/usda-proxy-worker.v1.3.1.js`)
 - Sodium, potassium and saturated-fat tracking (sodium limit drops to 1500 mg/day when high blood pressure is selected)
 - Medicine–food warnings (warfarin, ACE inhibitors/ARBs, potassium-sparing diuretics, statins, felodipine/nifedipine, metformin, levothyroxine, some antibiotics, bisphosphonates, MAOIs, insulin/sulfonylureas)
 - Lab trend charts with the typical range shaded, and a one-page doctor summary (Print → Save as PDF)
@@ -36,7 +36,7 @@ Static educational web app for exploring evidence-informed food strategies relat
 
 No build step is required. It is a pure static site (HTML + CSS + JS). Chart.js 4.4.1 is bundled in `js/vendor/` (MIT licence included), so the app loads no third-party scripts.
 
-Asset files carry the version in their name (`js/app.v1.3.0.js`, `js/data.v1.3.0.js`, `css/style.v1.3.0.css`) so GitHub Pages visitors never get a stale cached mix. On every release, rename all three, update the references in `index.html`, and bump `APP_VERSION` / `DATA_VERSION` and this README heading together.
+Every deliverable carries the version in its name (`js/app.v1.3.1.js`, `js/data.v1.3.1.js`, `css/style.v1.3.1.css`, `tools/check_data.v1.3.1.js`, `proxy/usda-proxy-worker.v1.3.1.js`, `tests/e2e.v1.3.1.py`), so GitHub Pages visitors never get a stale cached mix. On every release, rename all of them, then bump the references in `index.html`, each file's header, `APP_VERSION` / `DATA_VERSION`, the page title and footer, the manifest name and this README's heading and changelog together. CI's version-consistency step fails if any of these is missed.
 
 ## Local testing
 
@@ -58,7 +58,8 @@ Your logs, labs, BP readings, medicines and plan never leave the browser. The on
 
 ```bash
 pip install -r tests/requirements.txt && python -m playwright install --with-deps chromium
-python tests/e2e.v1.3.0.py        # 53 offline end-to-end checks (food APIs, camera and barcode are mocked)
+python tests/e2e.v1.3.1.py        # 68 offline end-to-end checks (food APIs, camera and barcode are mocked)
+node tests/proxy.v1.3.1.test.mjs  # 16 unit checks for the USDA proxy Worker (fetch and edge cache mocked)
 ```
 
 GitHub Actions (`.github/workflows/ci.yml`) runs the syntax check, the data check, a version-consistency check and the browser suite on every push and pull request.
@@ -66,7 +67,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs the syntax check, the data chec
 ## Data integrity check
 
 ```bash
-node tools/check_data.v1.3.0.js   # exits 1 if any condition/marker/meal reference is broken
+node tools/check_data.v1.3.1.js   # exits 1 if any condition/marker/meal reference is broken or a keyword-flag regression case fails
 ```
 
 ## Data sources (educational synthesis)
@@ -74,6 +75,21 @@ node tools/check_data.v1.3.0.js   # exits 1 if any condition/marker/meal referen
 Guidance is synthesized from publicly available materials including ADA Standards, AHA dietary guidance, NIDDK resources, NCCIH herb/tea summaries, PREDIMED/DASH frameworks, and cautious interpretations of common “superfood” discussions. Individual clinical care takes precedence.
 
 ## Changelog
+
+### v1.3.1 (2026-12-01)
+Audit release with no new features. Medicine–food warnings are more accurate, and the race conditions and edge cases found in v1.3.0 are fixed.
+- **Fewer false medicine warnings.** Food keywords matched inside other words, so "gin" fired on ginger, virgin olive oil and every "Original…" product, and "rum" fired on drumsticks. Anyone on metformin or insulin got alcohol warnings on everyday foods. Keywords now match whole words only, and phrases such as root beer, wine vinegar, no-salt-added and decaf coffee are excluded. 21 regression cases are now part of the data check.
+- **Potassium safety.** For people on ACE inhibitors, ARBs or potassium-sparing diuretics, the potassium bar was a green goal that encouraged eating more. It is now neutral and labelled "ask your clinician". The potassium flag now counts servings (2 × 250 mg = 500 mg) and also checks search results by their nutrient values.
+- **Barcode not found.** Open Food Facts answers an unknown barcode with HTTP 404, which the app reported as "couldn't reach the database". It now says the product was not found.
+- **Search races.** A slow text search could finish after a newer barcode lookup or cached result and overwrite it. Only the newest request may update the screen now.
+- **Camera.** A double tap on Scan, or leaving the screen while the permission prompt was open, could leave the camera running. Scanned barcodes must now pass the check digit, so misreads are rejected.
+- **Data safety.** Profile edits made just before closing the app were lost. Delete-all could bring back the profile, and it said "deleted" even when storage failed. Exports could be cancelled in Firefox and Safari. Imports and delete-all now refresh the USDA option, and importing a backup from a newer version warns first.
+- **Midnight rollover.** When the app was left open overnight, it kept yesterday as "today" for the header, date limits, the default log date and the BP 7-day window.
+- **Food log.** With more than 20 entries on one day, the newest ones were hidden. The list is now newest first.
+- **Network.** The 2 MB response cap is now enforced while streaming, so it also covers responses without a Content-Length.
+- **Doctor summary.** Lab markers beyond the first 16 are listed by name instead of being dropped silently.
+- **USDA proxy.** The API key moved from the URL to the `X-Api-Key` header. Requests from other origins get 403. A missing `ALLOWED_ORIGIN` reports "not configured". Malformed upstream responses return 502 with CORS headers instead of a bare error page.
+- **CI.** The workflow finds versioned files by glob and fails on any stale version string, filename reference or file header, so a release bump cannot leave it half-updated.
 
 ### v1.3.0 (2026-12-01)
 - **CI:** a GitHub Actions workflow runs JS syntax checks, the data checker, version-consistency checks and 53 offline browser tests. It also uploads the generated doctor-summary PDF.

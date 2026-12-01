@@ -1,4 +1,20 @@
-// Food as Medicine Companion - app.v1.3.0.js
+// Food as Medicine Companion - app.v1.3.1.js
+//
+// v1.3.1 AUDIT (tags: [FIX] bug, [SAFETY] health-safety, [SEC] security, [PERF], [ROBUST] I/O):
+//   [SAFETY] medicine–food keywords matched as substrings: "gin"/"rum" flagged olive oil, ginger, "Original…",
+//            drumsticks; "no salt" flagged no-salt-added foods. Now whole-word with exclusions (data.foodKeywordFlags).
+//   [SAFETY] potassium was a green "goal" even for ACE/ARB/K-sparing users; now shown as neutral "ask your clinician".
+//   [FIX] potassium flag ignored servings (2 × 250 mg was not flagged); search results ignored nutrient data.
+//   [FIX] Open Food Facts answers an unknown barcode with HTTP 404 -> app said "couldn't reach the database".
+//   [FIX] stale search responses (text vs barcode, cache hits) could overwrite newer results -> sequence token.
+//   [FIX] scanner start race: a double tap or leaving the view during the permission prompt left the camera on.
+//   [FIX] food log list hid the newest entries when >20 were logged on one day (stable sort kept oldest first).
+//   [FIX] export revoked the blob URL at 0 ms (Firefox/Safari can cancel the download).
+//   [FIX] profile edits within 300 ms of closing the tab were lost; Clear could resurrect the profile.
+//   [FIX] app left open past midnight kept yesterday as "today" (label, date limits, BP 7-day window).
+//   [FIX] import/clear left the USDA source picker stale; newer-schema backups now warn.
+//   [ROBUST] response-size cap is enforced while streaming (chunked responses had no Content-Length).
+//   [ROBUST] scanned barcodes must pass the GTIN check digit (rejects camera misreads).
 //
 // v1.3.0: [NEW] sodium/potassium/saturated-fat tracking; medicine–food warnings; Open Food Facts search and
 //         barcode scan (BarcodeDetector) with timeouts, rate limiting, caching and validation of remote data;
@@ -17,7 +33,7 @@
 "use strict";
 
 (function () {
-  var APP_VERSION = "1.3.0";
+  var APP_VERSION = "1.3.1";
   var SCHEMA_VERSION = 3; // v3 (1.3.0): logs gain sodium/potassium/satFat; new meds/bp/plan keys
 
   var STORAGE = {
@@ -222,7 +238,7 @@
   // [NEW] One-time migration from v1.0 shape (no servings/id on logs, no id on labs).
   function migrate() {
     var v = readJSON(STORAGE.schema, 1);
-    if (v < SCHEMA_VERSION) {
+    if (typeof v !== "number" || !(v >= SCHEMA_VERSION)) { // [FIX v1.3.1] a corrupt (non-numeric) marker skipped migration
       persist("all");
       try { localStorage.setItem(STORAGE.schema, JSON.stringify(SCHEMA_VERSION)); } catch (e) { /* reported by persist */ }
     }
@@ -300,15 +316,17 @@
   var FOOD_BY_NAME = {};
   FOODS.forEach(function (f) { FOOD_BY_NAME[f.name] = f; });
 
-  // O(keywords) per call; names are short so a plain lowercase indexOf scan is cheaper than regex.
-  function flagsFor(name, nutrients) {
-    var out = {}, lower = String(name || "").toLowerCase();
+  // [FIX][SAFETY v1.3.1] Was a lowercase substring scan: "gin" matched ginger/virgin/original and "rum" matched
+  // drumstick, so metformin/insulin users got alcohol warnings on olive oil. foodKeywordFlags (data file) is a
+  // precompiled whole-word matcher with exclusions, unit-tested by tools/check_data.
+  // `servings` multiplies the potassium amount: 2 × 250 mg is a 500 mg portion. [FIX: servings were ignored]
+  function flagsFor(name, nutrients, servings) {
+    var out = {};
     var known = FOOD_BY_NAME[name];
     if (known) (known.flags || []).forEach(function (f) { out[f] = true; });
-    Object.keys(FOOD_FLAG_KEYWORDS).forEach(function (flag) {
-      if (FOOD_FLAG_KEYWORDS[flag].some(function (k) { return lower.indexOf(k) >= 0; })) out[flag] = true;
-    });
-    if (nutrients && num(nutrients.potassium) !== null && nutrients.potassium >= POTASSIUM_FLAG_MG) out.potassium = true;
+    foodKeywordFlags(name).forEach(function (f) { out[f] = true; });
+    var k = nutrients ? num(nutrients.potassium) : null;
+    if (k !== null && k * (num(servings) || 1) >= POTASSIUM_FLAG_MG) out.potassium = true;
     return Object.keys(out);
   }
 
@@ -545,8 +563,9 @@
     invalidateCaches();
     if (!persist("logs")) { state.logs.pop(); invalidateCaches(); return false; } // [FIX] keep memory == storage
     // [NEW v1.3.0] medicine–food check on every logged item (warning only, never blocks logging)
-    var hits = medHits(flagsFor(c.name, c));
-    if (hits.length) notify(warningText(c.name, flagsFor(c.name, c), hits), true);
+    var flags = flagsFor(c.name, c, c.servings); // [PERF] computed once (was twice)
+    var hits = medHits(flags);
+    if (hits.length) notify(warningText(c.name, flags, hits), true);
     else notify("Logged " + c.name + (c.date !== localISO() ? " for " + fmtDate(c.date) : ""));
     if (state.view === "tracker") renderTracker();
     return true;
@@ -622,9 +641,10 @@
       : "Select conditions for personalized meal ideas.";
   }
 
+  // lowIsBad: true = target to reach, false = limit not to exceed, null = neutral (no good/bad colouring)
   function progressRow(label, value, goal, unit, lowIsBad) {
     var pct = goal > 0 ? clamp((value / goal) * 100, 0, 100) : 0;
-    var cls = lowIsBad ? (pct >= 100 ? "good" : pct < 50 ? "low" : "") : (value > goal ? "low" : "good");
+    var cls = lowIsBad === null ? "neutral" : lowIsBad ? (pct >= 100 ? "good" : pct < 50 ? "low" : "") : (value > goal ? "low" : "good");
     return { html: "<div class='progress-row'><div class='progress-label'><span>" + escapeHtml(label) + "</span><span>" +
       escapeHtml(round1(value) + " / " + goal + " " + unit) + "</span></div><div class='progress-bar'><div class='progress-fill " + cls +
       "' data-pct='" + pct.toFixed(1) + "'></div></div></div>" };
@@ -651,7 +671,10 @@
     prog.innerHTML = progressRow("Fiber", t.fiber, p.fiberGoal, "g", true).html + progressRow("Calories", t.calories, p.calorieGoal, "kcal", false).html +
       progressRow("Sodium (limit)", t.sodium, g.sodium, "mg", false).html +
       progressRow("Saturated fat (limit)", t.satFat, g.satFat, "g", false).html +
-      progressRow("Potassium", t.potassium, g.potassium, "mg", true).html +
+      // [SAFETY v1.3.1] With ACE/ARB or K-sparing diuretics more potassium can be dangerous (hyperkalaemia), so the
+      // general-population target is shown without the green "goal reached" colouring that encouraged eating more.
+      (g.potassiumCaution ? progressRow("Potassium (ask your clinician)", t.potassium, g.potassium, "mg", null).html
+                          : progressRow("Potassium", t.potassium, g.potassium, "mg", true).html) +
       statRow([[round1(t.protein) + " g", "protein"], [round1(t.carbs) + " g", "carbs"], [t.count, "entries"]]);
     // [SEC] widths applied via CSSOM, not inline style attributes, so the strict CSP holds.
     prog.querySelectorAll(".progress-fill").forEach(function (el) { el.style.width = el.dataset.pct + "%"; });
@@ -721,12 +744,16 @@
     var list = $("log-list");
     if (!state.logs.length) { list.innerHTML = "<p class='muted'>No entries.</p>"; return; }
     // [FIX] Showed only names of the last 5 *inserted* items; now newest by date, with details + delete.
-    var recent = state.logs.slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; }).slice(0, 20);
+    // [FIX v1.3.1] Same-date ties kept insertion order (oldest first), so with >20 entries on one day the newest
+    // ones were cut off by slice(0, 20). Tie-break on insertion index, newest first.
+    var recent = state.logs.map(function (l, i) { return { l: l, i: i }; }).sort(function (a, b) {
+      return a.l.date < b.l.date ? 1 : a.l.date > b.l.date ? -1 : b.i - a.i;
+    }).slice(0, 20).map(function (x) { return x.l; });
     list.innerHTML = recent.map(function (l) {
       var kcal = l.calories === null ? "— kcal" : Math.round(l.calories * l.servings) + " kcal";
       var fib = l.fiber === null ? "" : " · " + round1(l.fiber * l.servings) + " g fiber";
       var na = l.sodium === null ? "" : " · " + Math.round(l.sodium * l.servings) + " mg Na";
-      var warn = medHits(flagsFor(l.name, l)).length ? "<span class='warn-icon' title='Check with your medicines'>⚠ </span>" : "";
+      var warn = medHits(flagsFor(l.name, l, l.servings)).length ? "<span class='warn-icon' title='Check with your medicines'>⚠ </span>" : "";
       fib += na;
       return "<div class='log-item'><div><div>" + warn + escapeHtml(l.name) + (l.servings !== 1 ? " ×" + escapeHtml(l.servings) : "") +
         "</div><div class='muted'>" + escapeHtml(fmtDate(l.date) + " · " + kcal + fib) + "</div></div>" +
@@ -945,19 +972,24 @@
   }
 
   var profileTimer = null;
+  function saveProfileFields() {
+    profileTimer = null;
+    state.profile = cleanProfile({
+      usdaProxy: state.profile.usdaProxy,
+      name: $("profile-name").value.trim(),
+      calorieGoal: $("profile-cal-goal").value,
+      fiberGoal: $("profile-fiber-goal").value
+    });
+    invalidateCaches();
+    persist("profile");
+  }
   function onProfileInput() {
     // [PERF] debounce: writing localStorage on every keystroke is wasteful
     clearTimeout(profileTimer);
-    profileTimer = setTimeout(function () {
-      state.profile = cleanProfile({
-        usdaProxy: state.profile.usdaProxy,
-        name: $("profile-name").value.trim(),
-        calorieGoal: $("profile-cal-goal").value,
-        fiberGoal: $("profile-fiber-goal").value
-      });
-      persist("profile");
-    }, 300);
+    profileTimer = setTimeout(saveProfileFields, 300);
   }
+  // [FIX v1.3.1] Edits typed within 300 ms of closing/backgrounding the app were dropped; flush pending saves.
+  function flushProfile() { if (profileTimer) { clearTimeout(profileTimer); saveProfileFields(); } }
 
   function syncSearchSources() {
     var opt = $("search-source").querySelector("option[value=usda]");
@@ -976,7 +1008,10 @@
     a.download = "food-as-medicine-backup-" + localISO() + ".json";
     document.body.appendChild(a);
     a.click();
-    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 0); // [PERF] release blob
+    // [FIX v1.3.1] Revoking at 0 ms can cancel the download in Firefox/Safari, which start it asynchronously.
+    // Keep the blob alive briefly, then release it. [PERF]
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 30000);
   }
 
   function importData(file) {
@@ -989,7 +1024,11 @@
       var data;
       try { data = JSON.parse(reader.result); } catch (e) { notify("That file is not valid JSON.", true); return; }
       if (!data || data.app !== "food-as-medicine") { notify("That is not a Food as Medicine backup.", true); return; }
-      if (!window.confirm("Replace the data in this browser with the backup? This cannot be undone.")) return;
+      // [FIX v1.3.1] A backup from a newer app version may hold fields this version would silently drop.
+      var newer = typeof data.schema === "number" && data.schema > SCHEMA_VERSION;
+      if (!window.confirm((newer ? "This backup is from a newer version of the app (" + String(data.version).slice(0, 12) + "); some data may not be kept.\n\n" : "") +
+        "Replace the data in this browser with the backup? This cannot be undone.")) return;
+      clearTimeout(profileTimer); profileTimer = null; // [FIX v1.3.1] a pending debounce must not overwrite the imported profile
       var prev = { conditions: state.conditions, blood: state.blood, logs: state.logs, profile: state.profile, meds: state.meds, bp: state.bp, plan: state.plan };
       state.conditions = cleanConditions(data.conditions);
       state.blood = cleanList(data.blood, cleanBlood, LIMITS.maxBlood);
@@ -1001,6 +1040,7 @@
       invalidateCaches();
       if (!persist("all")) { Object.assign(state, prev); persist("all"); return; } // [FIX] all-or-nothing
       notify("Backup imported: " + state.logs.length + " logs, " + state.blood.length + " labs, " + state.bp.length + " BP readings.");
+      syncSearchSources(); // [FIX v1.3.1] USDA option reflected the old proxy setting
       renderProfile();
     };
     reader.readAsText(file);
@@ -1008,10 +1048,13 @@
 
   function clearData() {
     if (!window.confirm("Delete all conditions, food logs, lab results, BP readings, medicines, meal plan and profile from this browser?")) return;
-    try { Object.keys(STORAGE).forEach(function (k) { localStorage.removeItem(STORAGE[k]); }); } catch (e) { /* ignore */ }
+    clearTimeout(profileTimer); profileTimer = null; // [FIX v1.3.1] a pending debounce re-saved the deleted profile
+    try { Object.keys(STORAGE).forEach(function (k) { localStorage.removeItem(STORAGE[k]); }); }
+    catch (e) { notify("Could not delete stored data — browser storage is unavailable.", true); return; } // [FIX] said "deleted" anyway
     state.conditions = []; state.blood = []; state.logs = []; state.profile = cleanProfile({}); state.meds = []; state.bp = []; state.plan = null;
     invalidateCaches();
     notify("All data deleted.");
+    syncSearchSources(); // [FIX v1.3.1]
     renderProfile();
   }
 
@@ -1051,13 +1094,15 @@
       return fetch(url, { signal: ctrl.signal, credentials: "omit", referrerPolicy: "no-referrer", cache: "default", headers: { Accept: "application/json" } })
         .then(function (res) {
           if (res.status === 429 || res.status === 503) throw new Error("busy");
+          // [FIX v1.3.1] OFF API v2 answers an unknown barcode with HTTP 404 (+ {"status":0}); callers treat
+          // "notfound" as an empty result instead of "couldn't reach the database".
+          if (res.status === 404) throw new Error("notfound");
           if (!res.ok) throw new Error("HTTP " + res.status);
           var len = num(res.headers.get("content-length"));
           if (len !== null && len > NET.maxBytes) throw new Error("too large");
-          return res.text();
+          return readCapped(res, NET.maxBytes, ctrl);
         })
         .then(function (txt) {
-          if (txt.length > NET.maxBytes) throw new Error("too large");
           var data = JSON.parse(txt); // [SEC] parse only; never eval or inject unescaped
           NET.cache.set(url, data);
           if (NET.cache.size > NET.cacheMax) NET.cache.delete(NET.cache.keys().next().value);
@@ -1068,10 +1113,30 @@
     });
   }
 
+  // [ROBUST v1.3.1] res.text() buffered the whole body before the size check, so a chunked response (no
+  // Content-Length) could be arbitrarily large. Stream it and abort the request once the cap is passed.
+  function readCapped(res, max, ctrl) {
+    if (!res.body || !res.body.getReader || typeof TextDecoder === "undefined") {
+      return res.text().then(function (t) { if (t.length > max) throw new Error("too large"); return t; });
+    }
+    var reader = res.body.getReader(), dec = new TextDecoder(), out = "", bytes = 0;
+    function pump() {
+      return reader.read().then(function (r) {
+        if (r.done) return out + dec.decode();
+        bytes += r.value.byteLength;
+        if (bytes > max) { ctrl.abort(); throw new Error("too large"); }
+        out += dec.decode(r.value, { stream: true });
+        return pump();
+      });
+    }
+    return pump();
+  }
+
   function netError(err) {
     if (err && err.name === "AbortError") return null; // superseded by a newer search
     if (err && err.message === "timeout") return "The food database took too long to respond. Try again.";
     if (err && err.message === "busy") return "The food database is busy. Try again in a minute.";
+    if (err && err.message === "too large") return "The food database sent an unexpectedly large response. Try a more specific search.";
     if (!navigator.onLine) return "You're offline. Food search needs a connection; logging still works.";
     return "Couldn't reach the food database. Check your connection and try again.";
   }
@@ -1125,6 +1190,10 @@
   }
 
   var searchResults = [];
+  // [FIX v1.3.1] "Latest request wins" only worked within one rate-limit bucket: a slow text search (offSearch)
+  // could land after a barcode lookup (offProduct) or a cache hit and overwrite the newer results. Every
+  // search/lookup now takes a ticket; only the newest ticket may render.
+  var searchSeq = 0;
   function setSearchStatus(msg) { $("search-results").innerHTML = "<p class='muted'>" + escapeHtml(msg) + "</p>"; }
 
   function runSearch(e) {
@@ -1134,25 +1203,38 @@
     if (/^\d{8,14}$/.test(q)) { lookupBarcode(q); return; }
     if (q.length < 2) { setSearchStatus("Type at least 2 letters."); return; }
     var src = $("search-source").value === "usda" && state.profile.usdaProxy ? "usda" : "off";
+    var ticket = ++searchSeq;
     setSearchStatus("Searching…");
     var url = src === "usda"
       ? state.profile.usdaProxy + "/search?q=" + encodeURIComponent(q)
       : "https://world.openfoodfacts.org/cgi/search.pl?search_simple=1&action=process&json=1&page_size=12&fields=" + OFF_FIELDS + "&search_terms=" + encodeURIComponent(q);
     fetchJSON(url, src === "usda" ? "usda" : "offSearch").then(function (data) {
+      if (ticket !== searchSeq) return; // superseded
       var list = src === "usda" ? (data && Array.isArray(data.foods) ? data.foods.map(usdaToFood) : [])
                                 : (data && Array.isArray(data.products) ? data.products.map(offToFood) : []);
       showResults(list.filter(Boolean).slice(0, 12), q);
-    }).catch(function (err) { var m = netError(err); if (m) setSearchStatus(m); });
+    }).catch(function (err) {
+      if (ticket !== searchSeq) return;
+      if (err && err.message === "notfound") { showResults([], q); return; }
+      var m = netError(err); if (m) setSearchStatus(m);
+    });
   }
 
   function lookupBarcode(code) {
     if (!/^\d{8,14}$/.test(code)) { setSearchStatus("Barcodes are 8–14 digits."); return; }
+    var ticket = ++searchSeq;
+    var notFound = function () { setSearchStatus("No product found for " + code + ". You can add it as a custom meal below."); };
     setSearchStatus("Looking up " + code + "…");
     fetchJSON("https://world.openfoodfacts.org/api/v2/product/" + code + ".json?fields=" + OFF_FIELDS, "offProduct").then(function (data) {
+      if (ticket !== searchSeq) return;
       var f = data && data.status === 1 ? offToFood(data.product) : null;
-      if (!f) { setSearchStatus("No product found for " + code + ". You can add it as a custom meal below."); return; }
+      if (!f) { notFound(); return; }
       showResults([f], code);
-    }).catch(function (err) { var m = netError(err); if (m) setSearchStatus(m); });
+    }).catch(function (err) {
+      if (ticket !== searchSeq) return;
+      if (err && err.message === "notfound") { notFound(); return; } // [FIX v1.3.1] real OFF behaviour (HTTP 404)
+      var m = netError(err); if (m) setSearchStatus(m);
+    });
   }
 
   function showResults(list, q) {
@@ -1162,7 +1244,8 @@
       var p = f.per100, grams = f.servingG || 100;
       var facts = [p.calories === null ? "? kcal" : p.calories + " kcal", p.fiber === null ? null : p.fiber + " g fiber",
         p.sodium === null ? null : Math.round(p.sodium) + " mg Na", p.satFat === null ? null : p.satFat + " g sat fat"].filter(Boolean).join(" · ");
-      var warn = medHits(flagsFor(f.name, null)).length ? "<span class='warn-icon'>⚠ </span>" : "";
+      // [FIX v1.3.1] nutrients were ignored (null), so high-potassium products were never flagged; check the default portion
+      var warn = medHits(flagsFor(f.name, nutrientsOf(p, grams / 100))).length ? "<span class='warn-icon' title='Check with your medicines'>⚠ </span>" : "";
       return "<div class='result-item'><div class='result-main'><div>" + warn + escapeHtml(f.name) + "</div><div class='muted'>per 100 g: " + escapeHtml(facts) +
         (f.servingLabel ? " · serving " + escapeHtml(f.servingLabel) : "") + "</div></div>" +
         "<div class='result-add'><label class='visually-hidden' for='res-g-" + i + "'>Grams</label><input type='number' id='res-g-" + i + "' min='1' max='" + LIMITS.maxGrams +
@@ -1183,20 +1266,40 @@
 
   // [NEW v1.3.0] Camera barcode scanning via the native BarcodeDetector (Chrome/Edge on Android, ChromeOS, macOS).
   // [ROBUST] Stream tracks are always stopped: on detection, Stop, 60 s timeout, leaving the view, or tab hidden.
-  var scan = { stream: null, timer: null, detector: null, deadline: 0 };
+  // [FIX v1.3.1] `gen` invalidates a start that is still waiting on the permission prompt: before, a double tap
+  // opened two streams (the first leaked, camera light stayed on) and leaving the view mid-prompt started the
+  // camera on a screen without a Stop button. `starting` blocks re-entry while getUserMedia is pending.
+  var scan = { stream: null, timer: null, detector: null, deadline: 0, gen: 0, starting: false };
+
+  // [ROBUST v1.3.1] GTIN check digit (EAN-8, UPC-A, EAN-13, GTIN-14). Camera decoders occasionally misread a
+  // digit; a failed checksum keeps scanning instead of looking up the wrong product. UPC-E (8 digits, its
+  // check digit belongs to the expanded UPC-A) is accepted as-is.
+  function gtinValid(code, format) {
+    if (format === "upc_e") return /^\d{8}$/.test(code);
+    if (!/^(\d{8}|\d{12,14})$/.test(code)) return false;
+    var sum = 0, digits = code.split("").map(Number), check = digits.pop();
+    for (var i = digits.length - 1, w = 3; i >= 0; i--, w = 4 - w) sum += digits[i] * w;
+    return (10 - (sum % 10)) % 10 === check;
+  }
+
   function startScanner() {
     if (!("BarcodeDetector" in window) || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       notify("Camera scanning isn't supported in this browser (e.g. iPhone Safari). Type the barcode digits into the search box instead.", true);
       $("search-q").focus();
       return;
     }
-    if (scan.stream) return;
+    if (scan.stream || scan.starting) return;
+    scan.starting = true;
+    var gen = ++scan.gen;
     window.BarcodeDetector.getSupportedFormats().then(function (formats) {
       var want = ["ean_13", "ean_8", "upc_a", "upc_e"].filter(function (f) { return formats.indexOf(f) >= 0; });
       if (!want.length) throw new Error("formats");
       scan.detector = new window.BarcodeDetector({ formats: want });
       return navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
     }).then(function (stream) {
+      scan.starting = false;
+      // Cancelled while the permission prompt was open (Stop, view change, tab hidden): release immediately.
+      if (gen !== scan.gen || state.view !== "tracker" || document.hidden) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
       scan.stream = stream;
       var v = $("scanner-video");
       v.srcObject = stream;
@@ -1205,6 +1308,8 @@
       scan.deadline = Date.now() + 60000;
       return v.play().then(scanTick);
     }).catch(function (err) {
+      scan.starting = false;
+      if (gen !== scan.gen) return; // a newer stop/start owns the UI
       stopScanner();
       notify(err && err.name === "NotAllowedError" ? "Camera permission was denied." : "Couldn't start the camera scanner. Type the barcode instead.", true);
     });
@@ -1215,13 +1320,14 @@
     scan.timer = setTimeout(function () {
       if (!scan.stream) return;
       scan.detector.detect($("scanner-video")).then(function (codes) {
-        var c = (codes || []).filter(function (x) { return x && /^\d{8,14}$/.test(x.rawValue); })[0];
+        var c = (codes || []).filter(function (x) { return x && typeof x.rawValue === "string" && gtinValid(x.rawValue, x.format); })[0];
         if (c) { stopScanner(); $("search-q").value = c.rawValue; lookupBarcode(c.rawValue); }
         else scanTick();
       }).catch(scanTick);
     }, 250); // ~4 fps is plenty and keeps CPU/battery low
   }
   function stopScanner() {
+    scan.gen++; // cancels any start still waiting on getUserMedia
     clearTimeout(scan.timer);
     if (scan.stream) scan.stream.getTracks().forEach(function (t) { t.stop(); });
     scan.stream = null;
@@ -1481,7 +1587,8 @@
     // latest + previous value per marker
     var byMarker = {};
     state.blood.forEach(function (t, i) { (byMarker[t.marker] = byMarker[t.marker] || []).push({ t: t, i: i }); });
-    var labRows = Object.keys(byMarker).sort().slice(0, 16).map(function (m) {
+    var markerNames = Object.keys(byMarker).sort();
+    var labRows = markerNames.slice(0, 16).map(function (m) {
       var rows = byMarker[m].sort(function (a, b) { return a.t.date < b.t.date ? -1 : a.t.date > b.t.date ? 1 : a.i - b.i; });
       var last = rows[rows.length - 1].t, prev = rows.length > 1 ? rows[rows.length - 2].t : null, info = BLOOD_MARKERS[m];
       var change = prev ? (last.value - prev.value >= 0 ? "+" : "") + round1(last.value - prev.value) : "";
@@ -1498,7 +1605,10 @@
       "<p class='r-meta'>" + (p.name ? escapeHtml(p.name) + " · " : "") + "Generated " + escapeHtml(fmtDate(today)) + " · App v" + APP_VERSION + " · Patient-entered data, not verified</p>" +
       "<h2>Conditions</h2><p>" + (conds.length ? escapeHtml(conds.join("; ")) : "None selected") + "</p>" +
       "<h2>Medicines (as entered)</h2><p>" + (meds.length ? escapeHtml(meds.map(function (m) { return m.name; }).join("; ")) : "None entered") + "</p>" +
-      "<h2>Lab results</h2>" + (labRows ? "<table><thead><tr><th>Marker</th><th>Latest</th><th>Date</th><th>Previous</th><th>Change</th><th>Typical range</th></tr></thead><tbody>" + labRows + "</tbody></table>" : "<p>No lab results logged.</p>") +
+      "<h2>Lab results</h2>" + (labRows ? "<table><thead><tr><th>Marker</th><th>Latest</th><th>Date</th><th>Previous</th><th>Change</th><th>Typical range</th></tr></thead><tbody>" + labRows + "</tbody></table>" +
+        // [FIX v1.3.1] markers beyond 16 (one-page limit) were dropped silently
+        (markerNames.length > 16 ? "<p class='r-meta'>" + (markerNames.length - 16) + " more marker(s) not shown: " + escapeHtml(markerNames.slice(16).join(", ")) + "</p>" : "")
+        : "<p>No lab results logged.</p>") +
       "<h2>Home blood pressure (7-day average)</h2>" + (bp.all
         ? "<p><strong>" + bp.all.sys + "/" + bp.all.dia + " mmHg</strong> (" + escapeHtml(bp.category.label) + ") · morning " + (bp.am ? bp.am.sys + "/" + bp.am.dia : "—") +
           " · evening " + (bp.pm ? bp.pm.sys + "/" + bp.pm.dia : "—") + " · " + bp.all.n + " readings over " + bp.days + " day(s)" + (bp.dropped ? ", first day excluded" : "") + "</p>"
@@ -1517,6 +1627,22 @@
   // ---------------------------------------------------------------------------
   // Init — all events bound here ([SEC] no inline handlers, CSP-compatible)
   // ---------------------------------------------------------------------------
+  // [FIX v1.3.1] An installed PWA can stay open for days. "Today" (header label, date-input max, the default
+  // log date, BP 7-day window, home totals) was computed once; refresh it when the calendar date changes.
+  var currentDay = localISO();
+  function checkDayRollover() {
+    var d = localISO();
+    if (d === currentDay) return;
+    var prev = currentDay;
+    currentDay = d;
+    // Only move date fields that still show the old "today"; a past date the user picked on purpose is kept.
+    if (state.logDate === prev) state.logDate = d;
+    ["log-date", "blood-date", "bp-date"].forEach(function (id) { var el = $(id); if (el && el.value === prev) el.value = d; });
+    $("today-label").textContent = fmtDate(d);
+    invalidateCaches();
+    render(state.view);
+  }
+
   function init() {
     // [FIX] Guard: if data.js failed to load, show a message instead of throwing on every view.
     if (typeof CONDITIONS === "undefined" || typeof FOODS === "undefined") {
@@ -1556,7 +1682,12 @@
     $("search-form").addEventListener("submit", runSearch);
     $("scan-btn").addEventListener("click", startScanner);
     $("scan-stop").addEventListener("click", stopScanner);
-    document.addEventListener("visibilitychange", function () { if (document.hidden) stopScanner(); });
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) { stopScanner(); flushProfile(); } else checkDayRollover();
+    });
+    window.addEventListener("pagehide", flushProfile); // [FIX v1.3.1] iOS may skip visibilitychange on close
+    window.addEventListener("focus", checkDayRollover);
+    setInterval(checkDayRollover, 60000); // cheap: one string compare per minute
     $("report-btn").addEventListener("click", printReport);
     window.addEventListener("beforeprint", buildReport); // also covers the browser's own Print menu
     $("plan-new").addEventListener("click", newPlan);
@@ -1567,7 +1698,12 @@
       var i = state.plan.checked.indexOf(ing);
       if (e.target.checked && i < 0) state.plan.checked.push(ing);
       if (!e.target.checked && i >= 0) state.plan.checked.splice(i, 1);
-      persist("plan");
+      if (!persist("plan")) { // [FIX v1.3.1] keep memory == storage == screen
+        var j = state.plan.checked.indexOf(ing);
+        if (e.target.checked && j >= 0) state.plan.checked.splice(j, 1);
+        if (!e.target.checked && j < 0) state.plan.checked.push(ing);
+        e.target.checked = !e.target.checked;
+      }
     });
     $("bp-form").addEventListener("submit", addBp);
     $("bp-slot").addEventListener("change", function () { this.dataset.touched = "1"; });
