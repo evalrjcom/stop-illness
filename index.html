@@ -1,5 +1,12 @@
 <!DOCTYPE html>
-<!-- Food as Medicine Companion v1.2.0
+<!-- Food as Medicine Companion v1.3.0
+     v1.3.0 CHANGES:
+     - [SEC] Chart.js is bundled locally (js/vendor/chart.umd.4.4.1.js, MIT) — no third-party script origin;
+             CSP script-src is now 'self' only.
+     - [SEC] connect-src opened ONLY to Open Food Facts (food search/barcode) and *.workers.dev (optional USDA proxy).
+     - [NEW] Food search + barcode scan, sodium/potassium/saturated-fat tracking, medicine–food warnings,
+             lab trend charts with typical-range bands, one-page doctor summary (print / Save as PDF),
+             weekly meal plan with combined shopping list, home blood-pressure log (ACC/AHA protocol).
      v1.2.0 CHANGES (mobile-app colours):
      - [NEW] Light + dark themes follow the phone's system setting; theme-color per scheme tints the
              browser/status bar; iOS standalone (Add to Home Screen) metadata; web app manifest + icon.
@@ -20,7 +27,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://world.openfoodfacts.org https://*.workers.dev; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <!-- [NEW v1.2.0] status/address-bar colour per OS theme -->
   <meta name="color-scheme" content="light dark">
@@ -34,14 +41,12 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-180.png">
   <meta name="description" content="Educational food-as-medicine companion: condition-based food ideas, lab log, and nutrition tracker. Data stays in your browser.">
-  <title>Food as Medicine v1.2.0</title>
-  <link rel="stylesheet" href="css/style.v1.2.0.css">
-  <!-- [SEC] SRI-pinned; app degrades gracefully (no charts) if the CDN is blocked/offline. -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"
-          integrity="sha384-dug+JxfBvklEQdJ4AYuBBAIScUz0bVN73xpy273gcAwHjb3qI0fXmuYNaNfdyYJG"
-          crossorigin="anonymous" referrerpolicy="no-referrer" defer></script>
-  <script src="js/data.v1.2.0.js" defer></script>
-  <script src="js/app.v1.2.0.js" defer></script>
+  <title>Food as Medicine v1.3.0</title>
+  <link rel="stylesheet" href="css/style.v1.3.0.css">
+  <!-- [SEC v1.3.0] Bundled locally (identical bytes to the previous SRI-pinned CDN file, sha384-dug+Jx…). -->
+  <script src="js/vendor/chart.umd.4.4.1.js" defer></script>
+  <script src="js/data.v1.3.0.js" defer></script>
+  <script src="js/app.v1.3.0.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -63,6 +68,7 @@
         <div id="home-today"></div>
         <button type="button" class="btn" data-goto="tracker">Log food</button>
       </div>
+      <div id="home-meds" class="card hidden"></div>
       <div class="card">
         <h3>Quick tips</h3>
         <ul class="summary-bullets">
@@ -106,6 +112,10 @@
           <button type="submit" class="btn">Add result</button>
         </form>
       </div>
+      <div class="card">
+        <button type="button" class="btn" data-goto="bp">Home blood-pressure log</button>
+        <button type="button" class="btn secondary" id="report-btn">Doctor summary (print / save as PDF)</button>
+      </div>
       <div id="suggested-tests" class="card"></div>
       <div id="test-schedule" class="card"></div>
       <div id="blood-list"></div>
@@ -122,6 +132,34 @@
         <h2>Frequently logged</h2>
         <p class="muted">Your most used foods. Tap to add again.</p>
         <div id="frequent-foods" class="chip-row"></div>
+      </div>
+
+      <div class="card" id="search-card">
+        <h2>Search foods</h2>
+        <p class="muted">Searches Open Food Facts<span id="usda-note" class="hidden"> and USDA</span>. Only your search words or barcode are sent; your log stays on this device.</p>
+        <form id="search-form" novalidate>
+          <div class="form-row form-row-search">
+            <div>
+              <label for="search-q">Food name or barcode</label>
+              <input type="search" id="search-q" maxlength="80" placeholder="e.g. lentil soup or 0123456789012" autocomplete="off" enterkeyhint="search">
+            </div>
+            <div>
+              <label for="search-source">Source</label>
+              <select id="search-source">
+                <option value="off">Open Food Facts</option>
+                <option value="usda" disabled>USDA (set proxy in Profile)</option>
+              </select>
+            </div>
+          </div>
+          <button type="submit" class="btn">Search</button>
+          <button type="button" class="btn secondary" id="scan-btn">Scan barcode</button>
+        </form>
+        <div id="scanner" class="scanner hidden">
+          <video id="scanner-video" playsinline muted></video>
+          <p class="muted" id="scanner-msg">Point the camera at a barcode.</p>
+          <button type="button" class="btn secondary" id="scan-stop">Stop camera</button>
+        </div>
+        <div id="search-results" aria-live="polite"></div>
       </div>
 
       <div class="card">
@@ -154,6 +192,11 @@
             <div><label for="meal-protein">Protein g</label><input type="number" id="meal-protein" min="0" max="500" step="0.1" inputmode="decimal"></div>
             <div><label for="meal-carbs">Carbs g</label><input type="number" id="meal-carbs" min="0" max="1000" step="0.1" inputmode="decimal"></div>
           </div>
+          <div class="form-row form-row-3">
+            <div><label for="meal-sodium">Sodium mg</label><input type="number" id="meal-sodium" min="0" max="20000" step="1" inputmode="numeric"></div>
+            <div><label for="meal-potassium">Potassium mg</label><input type="number" id="meal-potassium" min="0" max="20000" step="1" inputmode="numeric"></div>
+            <div><label for="meal-satfat">Sat fat g</label><input type="number" id="meal-satfat" min="0" max="300" step="0.1" inputmode="decimal"></div>
+          </div>
           <button type="submit" class="btn secondary">Add custom meal</button>
         </form>
         <div id="meal-hint" class="muted mt-12">Select conditions for personalized meal ideas.</div>
@@ -170,6 +213,7 @@
         <p id="chart-fallback" class="muted hidden">Charts unavailable (offline or blocked). Your data is unaffected.</p>
         <div class="chart-container"><canvas id="chart-fiber" aria-label="Fiber per day, last 14 days" role="img"></canvas></div>
         <div class="chart-container"><canvas id="chart-calories" aria-label="Calories per day, last 14 days" role="img"></canvas></div>
+        <div class="chart-container"><canvas id="chart-sodium" aria-label="Sodium per day, last 14 days" role="img"></canvas></div>
       </div>
 
       <div class="card">
@@ -181,10 +225,50 @@
     <section id="more" class="view hidden">
       <div class="card">
         <h2>More</h2>
+        <button type="button" class="btn" data-goto="plan">Weekly meal plan</button>
+        <button type="button" class="btn" data-goto="bp">Blood-pressure log</button>
         <button type="button" class="btn" data-goto="ratios">Plate, meals &amp; foods</button>
         <button type="button" class="btn" data-goto="shopping">Shopping ideas</button>
         <button type="button" class="btn" data-goto="profile">Profile &amp; data</button>
       </div>
+    </section>
+
+    <section id="plan" class="view hidden">
+      <div class="card">
+        <h2>Weekly meal plan</h2>
+        <p class="muted">Built from meals that fit your selected conditions. ⚠ marks a meal that interacts with a medicine in your profile.</p>
+        <button type="button" class="btn" id="plan-new">Make a new plan</button>
+      </div>
+      <div id="plan-days"></div>
+      <div class="card">
+        <h3>Combined shopping list</h3>
+        <div id="plan-shopping"></div>
+        <button type="button" class="btn secondary" id="plan-copy">Copy list</button>
+      </div>
+    </section>
+
+    <section id="bp" class="view hidden">
+      <div class="card">
+        <h2>Home blood pressure</h2>
+        <p class="muted">Sit quietly for 5 minutes, back supported, arm at heart level. Take 2 readings a minute apart, morning and evening, for 7 days.</p>
+        <form id="bp-form" novalidate>
+          <div class="form-row">
+            <div><label for="bp-date">Date</label><input type="date" id="bp-date" required></div>
+            <div><label for="bp-slot">Time of day</label>
+              <select id="bp-slot"><option value="am">Morning</option><option value="pm">Evening</option></select></div>
+          </div>
+          <div class="form-row form-row-3">
+            <div><label for="bp-sys">Systolic</label><input type="number" id="bp-sys" min="60" max="260" step="1" inputmode="numeric" required placeholder="mmHg"></div>
+            <div><label for="bp-dia">Diastolic</label><input type="number" id="bp-dia" min="30" max="160" step="1" inputmode="numeric" required placeholder="mmHg"></div>
+            <div><label for="bp-pulse">Pulse</label><input type="number" id="bp-pulse" min="30" max="220" step="1" inputmode="numeric" placeholder="bpm"></div>
+          </div>
+          <button type="submit" class="btn">Add reading</button>
+        </form>
+      </div>
+      <div id="bp-alert" class="card danger-box hidden" role="alert"></div>
+      <div id="bp-summary" class="card"></div>
+      <div class="card"><div class="chart-container"><canvas id="chart-bp" aria-label="Blood pressure readings" role="img"></canvas></div></div>
+      <div class="card"><h3>Readings</h3><div id="bp-list"></div></div>
     </section>
 
     <section id="ratios" class="view hidden">
@@ -217,6 +301,17 @@
           </div>
         </div>
       </div>
+      <div class="card">
+        <h3>My medicines</h3>
+        <p class="muted">Used only for food warnings on this device. Not a complete interaction check; ask your pharmacist.</p>
+        <div id="med-list" class="check-list"></div>
+      </div>
+      <div class="card">
+        <h3>USDA search (optional)</h3>
+        <p class="muted">Paste your Cloudflare Worker URL (see <code>proxy/</code> in the repo). Must be https://…workers.dev.</p>
+        <label for="profile-usda">USDA proxy URL</label>
+        <input type="url" id="profile-usda" maxlength="200" placeholder="https://usda-proxy.example.workers.dev" autocomplete="off" inputmode="url">
+      </div>
       <div id="profile-view"></div>
       <div class="card">
         <h3>Your data</h3>
@@ -229,6 +324,9 @@
     </section>
   </main>
 
+  <!-- [NEW v1.3.0] Print-only doctor summary; filled by app.js right before window.print(). -->
+  <section id="report" class="report" aria-hidden="true"></section>
+
   <nav class="bottom-nav" aria-label="Main">
     <button type="button" data-view="home" class="active"><span class="icon" aria-hidden="true">🏠</span>Home</button>
     <button type="button" data-view="tracker"><span class="icon" aria-hidden="true">📊</span>Track</button>
@@ -238,7 +336,7 @@
   </nav>
 
   <footer>
-    Educational only · Data stays in your browser · Always seek professional advice · v1.2.0
+    Educational only · Data stays in your browser · Always seek professional advice · v1.3.0
   </footer>
 </body>
 </html>
