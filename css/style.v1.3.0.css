@@ -1,4 +1,6 @@
-/* Food as Medicine Companion - style.v1.2.0.css
+/* Food as Medicine Companion - style.v1.3.0.css
+   v1.3.0: [NEW] food search results, barcode scanner, BP badges, meal plan, medicine checklist,
+   lab trend charts, and a print stylesheet that renders only the one-page doctor summary.
    v1.2.0: [NEW] mobile-app colour system — light/dark themes via prefers-color-scheme, WCAG AA
    contrast, color-scheme for native controls, notch/safe-area insets, 44px touch targets,
    no tap flash, translucent bottom nav. Hard-coded colours replaced with tokens.
@@ -308,3 +310,58 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .plate-pro { background: #6d3fc0; }
 .plate-carb { background: #8a5a00; }
 @media (display-mode: standalone) { .disclaimer-banner { font-size: 0.75rem; } }
+
+/* ---- v1.3.0 additions ---- */
+.form-row-3 { grid-template-columns: repeat(3, 1fr); }
+.form-row-search { grid-template-columns: 2fr 1fr; }
+@media (max-width: 480px) { .form-row-search { grid-template-columns: 1fr; } }
+.warn-icon { color: var(--warning); font-weight: 700; }
+.danger-box { border: 1px solid var(--danger); color: var(--text); }
+.danger-box strong { color: var(--danger); }
+.chart-small { height: 160px; }
+
+.result-item { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.result-main { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.result-add { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.result-add input { width: 72px; margin: 0; }
+.result-add .btn.chip { width: auto; }
+
+.scanner { margin-top: 12px; }
+.scanner video { width: 100%; max-height: 260px; border-radius: var(--radius); background: #000; object-fit: cover; }
+
+.check-list { display: flex; flex-direction: column; gap: 4px; }
+.check-list.plain { list-style: none; margin-left: 0 !important; }
+.check-item, .check-list label { display: flex; gap: 10px; align-items: flex-start; min-height: var(--tap); padding: 6px 0; cursor: pointer; }
+.check-item input, .check-list input[type=checkbox] { width: 20px; height: 20px; margin: 2px 0 0; flex-shrink: 0; accent-color: var(--accent); }
+.check-list input:checked + * , .check-list label:has(input:checked) { color: var(--text-muted); text-decoration: line-through; }
+#med-list label:has(input:checked) { color: var(--text); text-decoration: none; }
+
+.plan-day.today { border-color: var(--accent); }
+.plan-row { display: flex; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border); }
+.plan-row:first-of-type { border-top: 0; }
+.plan-slot { width: 82px; flex-shrink: 0; color: var(--text-muted); font-size: 0.85rem; }
+
+.bp-big { font-size: 1.6rem; margin: 4px 0 10px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.badge { font-size: 0.75rem; padding: 3px 8px; border-radius: 999px; border: 1px solid currentColor; font-weight: 600; }
+.badge-normal { color: var(--success); }
+.badge-elevated { color: var(--warning); }
+.badge-stage1 { color: var(--warning); }
+.badge-stage2 { color: var(--danger); }
+
+/* Doctor summary: hidden on screen, the ONLY thing printed. Always light, ~10pt, fits one page. */
+.report { display: none; }
+@media print {
+  @page { size: auto; margin: 12mm; }
+  html, body { background: #fff !important; color: #000 !important; padding: 0 !important; }
+  body > *:not(.report) { display: none !important; }
+  .report { display: block !important; font: 10pt/1.35 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #000; }
+  .report h1 { font-size: 14pt; margin: 0 0 2pt; }
+  .report h2 { font-size: 11pt; margin: 8pt 0 2pt; border-bottom: 1px solid #999; padding-bottom: 1pt; }
+  .report p { margin: 0 0 3pt; }
+  .report .r-meta, .report .r-foot { color: #444; font-size: 8.5pt; }
+  .report table { width: 100%; border-collapse: collapse; font-size: 9pt; }
+  .report th, .report td { border: 1px solid #bbb; padding: 2pt 4pt; text-align: left; vertical-align: top; }
+  .report th { background: #eee; }
+  .report tr { break-inside: avoid; }
+  .report td:nth-child(3) { white-space: nowrap; }
+}
